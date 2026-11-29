@@ -13,7 +13,7 @@ MediaPipe の 478 点顔メッシュで顔を正面形状へ warp → ブロッ�
 - オプティカルフロー: OpenCV 5.0（SwiftPM binary `yeatse/opencv-spm`、**OpticalFlowKit ターゲット限定**）
 - プロジェクト生成: XcodeGen（`project.yml` が唯一のソース。`.xcodeproj` は生成物）
 - 依存管理: SwiftPM（コア層 `MosaicCore`）+ CocoaPods 1.16.2（MediaPipe のみ）
-- Lint: SwiftLint（`.swiftlint.yml`、対象は `Sources` / `Tests` / `MaskMe`）
+- Lint: SwiftLint（`.swiftlint.yml`、対象は `Sources` / `Tests` / `MaskMe` / `MaskMeUITests`）
 - CI: GitHub Actions macos-15（`ci.yml`: lint / core build-test / app build。`dvalid.yml`: 実動画検出精度、手動起動）
 
 ## 実装前の確認（context7）
@@ -53,7 +53,7 @@ xcodebuild test \
   -only-testing:MaskMeTests
 ```
 
-**普段の反復はこの「速い集合」を使う**（重い実メディア系 7 本を外す。約 16 分 → 約 3 分）:
+**普段の反復はこの「速い集合」を使う**（重い実メディア系 8 本を外す。約 18 分 → 約 3 分）:
 
 ```bash
 xcodebuild test \
@@ -101,7 +101,7 @@ xcodebuild test \
 Package.swift                 # MosaicCore ライブラリ定義（MediaPipe 非依存）
 Sources/MosaicCore/           # 描画・追従・検出率・タイムラインのコアロジック
 Tests/MosaicCoreTests/        # MosaicCore ユニットテスト（swift test で実行）
-project.yml                   # XcodeGen 定義（MaskMe / MaskMeTests / OpticalFlowKit）
+project.yml                   # XcodeGen 定義（MaskMe / MaskMeTests / MaskMeUITests / OpticalFlowKit）
 Podfile                       # MediaPipeTasksVision（post_install で force_load 二重登録を除去）
 MaskMe/                       # SwiftUI アプリ本体
 ├─ Views/                     # Home / Editor / Camera / Settings / Timeline 等
@@ -109,6 +109,7 @@ MaskMe/                       # SwiftUI アプリ本体
 ├─ Camera/                    # リアルタイムモザイク撮影パイプライン
 └─ Export/                    # Photos 保存 / 動画モザイクエクスポート
 MaskMeTests/                  # 実画像・実動画テスト（要 MediaPipe / Simulator）
+MaskMeUITests/                # UI テスト（TimelineGestureUITests 等）
 OpticalFlowKit/               # OpenCV 疎 LK フローの動的 framework（シンボル隔離）
 ```
 
@@ -155,8 +156,8 @@ OpticalFlowKit/               # OpenCV 疎 LK フローの動的 framework（シ
   自分で再現する役が唯一の安全弁になる。
 - サブエージェントに `model` を指定しなければ**親のモデルを継承**する（= Opus）。
   **下げるつもりで指定を忘れると黙って Opus で走る。**
-- **`Agent` ツールに reasoning effort の指定は無い**（`model` / `subagent_type` /
-  `isolation` だけ）。実質の調整は**指示の絞り込み**で行う（読ませる範囲を限定し、結論だけ報告させる）。
+- `Agent` ツールの `effort` は、ユーザーか CLAUDE.md が明示したときだけ指定する。普段の調整は
+  `model` と**指示の絞り込み**で行う（読ませる範囲を限定し、結論だけ報告させる）。
 
 ### C を並列で走らせるときの注意
 
@@ -214,8 +215,8 @@ OpticalFlowKit/               # OpenCV 疎 LK フローの動的 framework（シ
   「囲った人物が1人なら、その人が退場した区間は別人にモザイクが乗っているだけで露出しない」と
   裁定したが、**矩形の外にいる別人**が被覆を埋めるケースを見落としていた（検証で覆った）。
   安全側の裁定こそ、反例を1つ作ってから確定する
-- **「全緑・367 件」は設計の妥当性を何も保証しない。** 今回、フルテスト緑のまま
-  判定条件に重大な穴が 11 件見つかった。テストは**書いた条件**しか守らない
+- **「全緑」は設計の妥当性を何も保証しない。** フルテスト緑のまま判定条件に重大な穴が
+  11 件見つかった実績がある。テストは**書いた条件**しか守らない
 
 ## アーキテクチャ規約（崩さないこと）
 
