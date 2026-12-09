@@ -60,6 +60,13 @@ enum UITestBootstrap {
     /// 絵は縦・横で違う色にしてある——写真モードの向き（回転・反転）を目で確かめる
     /// ときに、上下左右が分からない一様な絵だと判断できないため。
     static func seedPhotoImage() -> UIImage {
+        // `-uiTestSeedPhotoPath <ファイル>` が付いていればその画像を使う
+        // （顔の見た目など、実写でないと確かめられない画面の目視確認用）。
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-uiTestSeedPhotoPath"), index + 1 < arguments.count,
+           let image = UIImage(contentsOfFile: arguments[index + 1]) {
+            return image
+        }
         let size = seedSize
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1
