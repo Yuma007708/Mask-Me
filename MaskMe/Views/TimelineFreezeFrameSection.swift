@@ -91,7 +91,7 @@ struct TimelineFreezeFrameSection: View {
             if let thumbnail {
                 Image(uiImage: thumbnail)
                     .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    .scaledToFill()
             } else {
                 Color.gray.opacity(0.2)
                 if isLoadingPreview {
