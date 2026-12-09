@@ -29,9 +29,10 @@ extension VideoTimelineView {
     ///
     /// | 選択 | 並び |
     /// |---|---|
-    /// | 無し | モザイク / テキスト / 音楽 / 比率 / 追加 |
-    /// | クリップ | 分割 / 複製 / フィルター / 速度 / 変形 / 音量 / 削除 |
-    /// | 加工レイヤー（テキスト・BGM・モザイク区間） | 削除 |
+    /// | 常に先頭 | 顔 / 背景 / フィルター / 切り抜き / テキスト（5 つの道具。選択表示つき） |
+    /// | 続けて | 音楽 / 比率 / 追加（仕切りの右） |
+    /// | クリップ選択時のみ末尾へ | 分割 / 複製 / 速度 / 変形 / 音量 / 削除 |
+    /// | 加工レイヤー選択時のみ末尾へ | 削除（BGM は音量も） |
     ///
     /// **「回転」「反転」は「変形」1 つに畳んである（P4）。** 以前「左回転」「右回転」を
     /// 1 ボタンへ畳んだのと同じ理由（枠が足りない）。「フィルター」を足すぶんの枠を
@@ -41,7 +42,38 @@ extension VideoTimelineView {
     /// ズームは**どの段でも末尾に置く**（ピンチが使えないときの代替という
     /// アクセシビリティ上の役割があり、落とせない。`zoomItems` の doc 参照）。
     var toolItems: [TimelineToolItem] {
-        selectionToolItems + zoomItems
+        toolSelectorItems + commonItems + selectionGroupItems + zoomItems
+    }
+
+    /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**で、
+    /// 選択状態に関わらず先頭に固定する（選んだ道具のオプションは真上のパネルに出る）。
+    private var toolSelectorItems: [TimelineToolItem] {
+        PhotoTool.allCases.map { tool in
+            let role: TimelineToolItem.Role
+            switch tool {
+            case .face, .background: role = .mask
+            case .colorGrade, .text: role = .decorate
+            case .crop: role = .shape
+            }
+            return TimelineToolItem(title: tool.title, systemImage: tool.symbolName,
+                                    isEnabled: true, role: role,
+                                    isSelected: videoTool == tool) { videoTool = tool }
+        }
+    }
+
+    /// 5 つの道具の右に、仕切りを挟んで並べる項目（音楽・比率・素材の追加）。
+    private var commonItems: [TimelineToolItem] {
+        [addAudioItem, aspectRatioItem, addMediaItem]
+    }
+
+    /// クリップ・加工レイヤーを選んでいるときだけ、さらに右へ足す操作
+    /// （分割・複製・速度・変形・音量・削除）。道具の位置は選択で動かない。
+    /// 「フィルター」は道具側にあるので重ねない。
+    var selectionGroupItems: [TimelineToolItem] {
+        guard selectedClip != nil || selectedLayer != nil else { return [] }
+        let items = selectionToolItems.filter { $0.title != "フィルター" }
+        guard let first = items.first else { return [] }
+        return [first.withSeparatorBefore()] + items.dropFirst()
     }
 
     /// 選択状態で入れ替わる部分（ズームを除く）。
@@ -60,18 +92,7 @@ extension VideoTimelineView {
             // 段に出すのは削除だけでよい（音量は BGM を選んだときだけ意味がある）。
             return canSetVolume ? [volumeItem, removeItem] : [removeItem]
         }
-        return [mosaicItem, addTextItem, addAudioItem, aspectRatioItem, cropItem, addMediaItem]
-    }
-
-    /// クロップ（切り抜き）の段へ降りる入口。**作品全体の設定**（`aspectRatioItem` と
-    /// 同じ理由）なので、何も選んでいないときの段に置く。押すと `enterDock(.crop)` が
-    /// `EditorDockRoute.crop` へ降り、`beginCropEditing()` が合成を `crop = .full` で
-    /// 組み直す（`MosaicEditorModel+Crop.swift` の型 doc 参照）。
-    private var cropItem: TimelineToolItem {
-        TimelineToolItem(title: "切り抜き", systemImage: "crop",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .shape) {
-            model.enterDock(.crop)
-        }
+        return []
     }
 
     /// クリップの向き（回転・反転）の段へ降りる入口（P4）。
@@ -116,19 +137,10 @@ extension VideoTimelineView {
         }
     }
 
-    /// テキストを足す。**段の「＋」チップは置かない**（アイコン列に小さなボタンを
-    /// 重ねると、段を選ぶつもりの指が追加を押す）。追加の入口はツールバーに 1 本だけ。
-    private var addTextItem: TimelineToolItem {
-        TimelineToolItem(title: "テキスト", systemImage: "textformat",
-                         isEnabled: canAddTimedItem, role: .decorate, separatorBefore: true) {
-            showTextInputSheet = true
-        }
-    }
-
     /// BGM を足す。テキストと同じ理由でツールバーに置く。
     private var addAudioItem: TimelineToolItem {
         TimelineToolItem(title: "音楽", systemImage: "music.note",
-                         isEnabled: canAddTimedItem, role: .audio) {
+                         isEnabled: canAddTimedItem, role: .audio, separatorBefore: true) {
             showAudioPicker = true
         }
     }
@@ -138,17 +150,8 @@ extension VideoTimelineView {
     /// **プレイヘッドの位置に置く**ので、置ける時刻が無い（クリップが無い・
     /// 終端にいる）ときは押せない。判定を追加処理と揃えておかないと
     /// 「押せるのに何も起きない」になる。
-    private var canAddTimedItem: Bool {
+    var canAddTimedItem: Bool {
         !model.timeline.clips.isEmpty && totalDuration > 0 && playheadTime < totalDuration
-    }
-
-    /// モザイクの階層へ降りる入口。**ここが唯一の入口**
-    /// （旧 UI は画面最下部の別ドックが持っていた）。
-    private var mosaicItem: TimelineToolItem {
-        TimelineToolItem(title: "モザイク", systemImage: "squareshape.split.3x3",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .mask) {
-            model.enterDock(.mosaic)
-        }
     }
 
     private var speedItem: TimelineToolItem {

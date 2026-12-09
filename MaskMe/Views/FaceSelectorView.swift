@@ -90,7 +90,10 @@ struct FaceSelectorView: View {
     // MARK: - Face chip
 
     private func personChip(_ group: PersonGroup) -> some View {
-        Button {
+        // 「選択」の見た目は**モザイクが実際に掛かっているとき**だけ（0%／未適用のときに
+        // 枠が付いていると、隠れていないのに隠れて見える）。
+        let applied = group.isSelected && model.faceMosaicOn
+        return Button {
             model.tapPerson(group.memberIDs)
         } label: {
             ZStack(alignment: .bottomTrailing) {
@@ -101,9 +104,9 @@ struct FaceSelectorView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10)
-                            .stroke(group.isSelected ? Color.blue : Color.clear, lineWidth: 2.5)
+                            .stroke(applied ? Color.blue : Color.clear, lineWidth: 2.5)
                     )
-                    .opacity(group.isSelected ? 1.0 : 0.45)
+                    .opacity(applied ? 1.0 : 0.45)
 
                 if model.mode == .video {
                     detectionBadge(rate: group.detectionRate, isScanning: model.isScanning)
@@ -111,6 +114,7 @@ struct FaceSelectorView: View {
             }
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("editor.faceChip")
     }
 
     @ViewBuilder
