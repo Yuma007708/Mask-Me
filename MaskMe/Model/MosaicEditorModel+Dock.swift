@@ -175,3 +175,73 @@ extension MosaicEditorModel {
         }
     }
 }
+
+// MARK: - 強度（%）バー
+//
+// 写真ドックの「顔」「背景」が出す 0〜100% の強度。粗さ（ブロック一辺。4〜80）を
+// 画面では % で見せる。**0% はモザイクなし**（効果そのものを切る）。
+extension MosaicEditorModel {
+    /// ブロック一辺の下限・上限（`EditorDockView.blockSizeSlider` と同じ範囲）。
+    static let blockSizeRange: ClosedRange<Float> = 4...80
+
+    static func strengthPercent(forBlockSize size: Float) -> Int {
+        let span = blockSizeRange.upperBound - blockSizeRange.lowerBound
+        let ratio = (size - blockSizeRange.lowerBound) / span
+        return Int((min(max(ratio, 0), 1) * 100).rounded())
+    }
+
+    static func blockSize(forStrengthPercent percent: Int) -> Float {
+        let span = blockSizeRange.upperBound - blockSizeRange.lowerBound
+        return blockSizeRange.lowerBound + Float(min(max(percent, 0), 100)) / 100 * span
+    }
+
+    /// 顔モザイクの強度（%）。切ってあれば 0。
+    public var faceStrengthPercent: Int {
+        faceMosaicOn ? Self.strengthPercent(forBlockSize: faceBlockSize) : 0
+    }
+
+    /// 背景モザイクの強度（%）。切ってあれば 0。
+    public var backgroundStrengthPercent: Int {
+        backgroundMosaicOn ? Self.strengthPercent(forBlockSize: backgroundBlockSize) : 0
+    }
+
+    /// バーのドラッグ中の反映（履歴へは積まない。離したときに `commitStrength()`）。
+    public func setStrengthPercent(_ percent: Int, for tab: EffectTab) {
+        switch tab {
+        case .face:
+            faceMosaicOn = percent > 0
+            if percent > 0 { faceBlockSize = Self.blockSize(forStrengthPercent: percent) }
+        case .background:
+            if percent > 0 {
+                if !backgroundMosaicOn {
+                    backgroundMosaicOn = true
+                    // 背景を ON にした時点で（保持中フレームから）マスクを用意する。
+                    recomputeBackgroundMask()
+                }
+                backgroundBlockSize = Self.blockSize(forStrengthPercent: percent)
+            } else {
+                backgroundMosaicOn = false
+            }
+        }
+    }
+
+    /// バーを離したとき。現在の状態を編集履歴に確定する。
+    public func commitStrength() {
+        commitEdit()
+    }
+
+    /// 顔のサムネイル／写真上の顔をタップしたとき。**切ってあった顔モザイクを入れ直してから**
+    /// 選択を切り替える（0% のまま選んでも「隠れない」を作らない）。
+    public func tapPerson(_ ids: [UUID]) {
+        if mode == .photo, !faceMosaicOn { faceMosaicOn = true }
+        togglePerson(ids)
+    }
+
+    /// 背景モザイクの入／切（「なし」「モザイク」の選択肢）。
+    public func setBackgroundMosaic(on: Bool) {
+        guard backgroundMosaicOn != on else { return }
+        backgroundMosaicOn = on
+        recomputeBackgroundMask()
+        commitEdit()
+    }
+}

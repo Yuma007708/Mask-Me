@@ -125,6 +125,19 @@ final class PhotoCropTests: XCTestCase {
 
     // MARK: - 保存画像と表示画像
 
+    /// 透かしは書き出し時だけ: プレビューは透かし無し、書き出し画像は Pro でなければ透かし付き。
+    func test_透かしはプレビューに載らず書き出しにだけ載る() throws {
+        let url = try maskMeDirectory().appendingPathComponent("Model/MosaicEditorModel.swift")
+        let stripped = strippingComments(try String(contentsOf: url, encoding: .utf8))
+        let preview = try XCTUnwrap(extractFunctionBody(named: "renderPreview", in: stripped))
+        XCTAssertTrue(preview.contains("forExport: false"), "プレビューに透かしが載る経路がある")
+        let export = try XCTUnwrap(extractFunctionBody(named: "photoExportImage", in: stripped))
+        XCTAssertTrue(export.contains("forExport: true"), "書き出し画像が透かしの判定を通っていない")
+        let render = try XCTUnwrap(extractFunctionBody(named: "renderPhotoImage", in: stripped))
+        XCTAssertTrue(render.contains("needsWatermark: forExport && !entitlements.isPro"),
+                      "透かしが書き出し時かつ無料プランのときだけになっていない")
+    }
+
     /// `savePhoto()` が表示と同じ `croppedPreviewImage` を経由すること。
     ///
     /// **これは `test_写真の表示画像がクロップされる` と必ずセットで置く。**
@@ -142,8 +155,16 @@ final class PhotoCropTests: XCTestCase {
             XCTFail("savePhoto() が見つからない")
             return
         }
-        XCTAssertTrue(body.contains("croppedPreviewImage"),
-                      "savePhoto() が croppedPreviewImage（表示と共有するクロップ済み画像）を読んでいない")
+        // 保存は `photoExportImage()`（プレビューと同じ合成＋透かし）を通り、そこから
+        // 表示と同じ `applyingPhotoCrop(to:)` でクロップされる。
+        XCTAssertTrue(body.contains("photoExportImage"),
+                      "savePhoto() が photoExportImage（透かし付き書き出し画像）を読んでいない")
+        guard let exportBody = extractFunctionBody(named: "photoExportImage", in: stripped) else {
+            XCTFail("photoExportImage() が見つからない")
+            return
+        }
+        XCTAssertTrue(exportBody.contains("applyingPhotoCrop"),
+                      "photoExportImage() が表示と共有するクロップ入口を通っていない")
         XCTAssertFalse(body.contains("StillCropRenderer.cropped("),
                        "savePhoto() が独自に StillCropRenderer を呼んでいる" +
                        "（表示（croppedPreviewImage）と別経路でクロップしている疑い）")

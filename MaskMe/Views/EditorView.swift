@@ -50,8 +50,12 @@ struct EditorView: View {
     /// 写真のテキスト/ステッカー入力シート（既存 `TimelineTextInputSheet`、動画側と共通。
     /// 写真モード底上げ 第2段）の提示条件。
     @State var showPhotoTextInputSheet = false
-    /// `PhotoRotateBar`（写真モード底上げ 第6段）の表示・非表示。
-    @State var showPhotoRotateBar = false
+    /// 写真ドックで選択中の道具（開いた直後は「顔」）。**`private` にしないこと**
+    /// （`EditorView+Dock.swift` が使う）。
+    @State var photoTool: PhotoTool = .face
+    /// 書き出し（写真）で「保存／共有」を選ぶダイアログと、共有シートの対象。
+    @State private var showPhotoExportDialog = false
+    @State private var shareItem: ShareableImage?
 
     struct ResumeContext {
         let draftID: UUID
@@ -130,8 +134,25 @@ struct EditorView: View {
                 onAddSticker: { emoji in model.addPhotoSticker(emoji) })
         }
         .onAppear {
-            if model.mode == .photo { photoEditingActive = true }
+            if model.mode == .photo {
+                photoEditingActive = true
+                model.activeTab = photoTool.effectTab
+            }
         }
+        // 道具の切り替えに、顔タップ・粗さの対象（`activeTab`）を合わせる。
+        .onChange(of: photoTool) { tool in
+            guard model.mode == .photo else { return }
+            model.activeTab = tool.effectTab
+        }
+        .confirmationDialog("書き出し", isPresented: $showPhotoExportDialog, titleVisibility: .hidden) {
+            Button("写真に保存") { Task { await runAction() } }
+            Button("共有") {
+                // 透かしは書き出し時だけ載る（プレビューには載っていない）。
+                if let image = model.photoExportImage() { shareItem = ShareableImage(image: image) }
+            }
+            Button("キャンセル", role: .cancel) {}
+        }
+        .sheet(item: $shareItem) { item in ActivityView(items: [item.image]) }
         .onChange(of: scenePhase) { phase in
             // **`cancelCropEditing()` は `persistDraft()` より先に呼ぶこと。**
             // クロップ編集中は合成が `crop = .full` で組み直されている
@@ -258,31 +279,29 @@ struct EditorView: View {
             }
             .disabled(model.exportProgress != nil)
         }
-        // 写真モード限定の共有導線（写真モード底上げ 第3段）。**`previewImage` だけを
-        // 共有する。** モザイク・テキスト・（無料プランなら）透かしが焼き込み済みの
-        // 絵をそのまま渡す——`savePhoto()` と同じ WYSIWYG 規約（原本は一切渡らない。
-        // カメラ撮影の「モザイク焼き込み済みメディアだけを保存」と同じ理由）。
-        // `Image` は URL/String と違い `preview:` が必須（省略するとイニシャライザが解決しない）。
-        // プレビューにも同じ `previewImage` を渡す——共有シートのサムネイルにだけ
-        // 焼き込み前の絵が出る、という抜け道を作らないため。
-        if model.mode == .photo, let previewImage = model.previewImage {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: Image(uiImage: previewImage),
-                          preview: SharePreview("共有", image: Image(uiImage: previewImage))) {
-                    Label("共有", systemImage: "square.and.arrow.up")
-                }
+        // 写真の取り消し／やり直し。動画は `VideoControlsView` に居る。
+        if model.mode == .photo {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(!model.canUndo)
+                    .accessibilityLabel("取り消す")
+                Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .disabled(!model.canRedo)
+                    .accessibilityLabel("やり直す")
             }
         }
+        // 右上は「書き出す」1 つだけ。保存か共有かは押した後に選ぶ（写真）／
+        // 速度を選ぶ（動画）。共有の専用ボタンは置かない。
         ToolbarItem(placement: .topBarTrailing) {
-            Button(model.mode == .photo ? "保存" : "エクスポート") {
-                // 動画は速度段を選んでから加工。写真は即保存。
+            Button("書き出す") {
                 if model.mode == .video {
                     showSpeedDialog = true
                 } else {
-                    Task { await runAction() }
+                    showPhotoExportDialog = true
                 }
             }
             .disabled(model.previewImage == nil || model.exportProgress != nil)
+            .accessibilityIdentifier("editor.export")
         }
     }
 

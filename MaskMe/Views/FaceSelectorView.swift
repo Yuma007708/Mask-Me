@@ -91,7 +91,7 @@ struct FaceSelectorView: View {
 
     private func personChip(_ group: PersonGroup) -> some View {
         Button {
-            model.togglePerson(group.memberIDs)
+            model.tapPerson(group.memberIDs)
         } label: {
             ZStack(alignment: .bottomTrailing) {
                 Image(uiImage: group.representative.thumbnail)

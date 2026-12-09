@@ -70,7 +70,7 @@ struct FacePickOverlay: View {
                     .contentShape(Rectangle())
             )
             .position(x: rect.midX, y: rect.midY)
-            .onTapGesture { model.togglePerson(face.memberIDs) }
+            .onTapGesture { model.tapPerson(face.memberIDs) }
             .accessibilityIdentifier("editor.facePick")
             .accessibilityLabel(face.isSelected ? "この人を隠すのをやめる" : "この人を隠す")
             .accessibilityAddTraits(face.isSelected ? [.isButton, .isSelected] : .isButton)

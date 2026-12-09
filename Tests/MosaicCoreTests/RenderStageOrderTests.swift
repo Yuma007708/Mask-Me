@@ -37,9 +37,11 @@ final class RenderStageOrderTests: XCTestCase {
             "ColorGradeCompositor.apply(", "renderToNewTexture(",
             "TextOverlayCompositor.apply(", "WatermarkCompositor.apply("
         ],
+        // **動画プレビューには透かしを載せない**（透かしは書き出し時だけ。
+        // 書き出し側 `VideoMosaicExporter` が `WatermarkCompositor.apply(` を持つ）。
         "MaskMe/Model/MosaicPreviewController+Rendering.swift": [
             "ColorGradeCompositor.apply(", "renderToNewTexture(",
-            "TextOverlayCompositor.apply(", "WatermarkCompositor.apply("
+            "TextOverlayCompositor.apply("
         ],
         // `VideoMosaicExporter` は出力バッファを使い回すため `renderToNewTexture(` ではなく
         // `renderer.render(` を直接呼ぶ（`renderToNewTexture(` という文字列自体が現れない）。

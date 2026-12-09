@@ -227,17 +227,20 @@ struct EditorDockView: View {
         .accessibilityIdentifier("editor.rectangleTool")
     }
 
+    /// 強度バー。**説明文（「粗さ」）は付けず、%で見せる**（写真ドックの `StrengthBar` と
+    /// 同じ数字の読み方。内部の値は従来どおりブロック一辺 4〜80）。
     private var blockSizeSlider: some View {
         HStack(spacing: 6) {
-            Text("粗さ")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.8))
-                .fixedSize()
             Slider(value: Binding(get: { model.activeBlockSize },
                                   set: { model.activeBlockSize = $0 }),
-                   in: 4...80)
+                   in: MosaicEditorModel.blockSizeRange)
                 .tint(.accentColor)
                 .frame(minWidth: 70)
+            Text("\(MosaicEditorModel.strengthPercent(forBlockSize: model.activeBlockSize))%")
+                .font(.system(size: 12, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+                .frame(width: 40, alignment: .trailing)
         }
     }
 
