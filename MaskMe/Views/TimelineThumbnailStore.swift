@@ -261,7 +261,7 @@ final class TimelineThumbnailStore: ObservableObject {
         }
         pendingOrder = remaining
         for job in jobs { pending.removeValue(forKey: job.key) }
-        return jobs.isEmpty ? nil : (first.url, jobs)
+        return jobs.isEmpty ? nil : (url: first.url, jobs: jobs)
     }
 
     /// バッチ結果を反映して次のバッチへ進む。
