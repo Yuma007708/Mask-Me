@@ -162,9 +162,14 @@ extension MosaicEditorModel {
             // 横顔・急な頭部回転を追跡する（再生ストリームの時系列＝合成時刻の生値を渡す:
             // 丸めると adapter 側のシーク不連続検知が鈍る）。
             let detection = liveScanner.liveLandmarks(in: img, atMediaSeconds: timeSec)
+            // 478 点が外れた横顔の 3D メッシュ（機能フラグ・資源が無ければ空で即戻る）。検出キャッシュには書かない。
+            // `detection.faces` は選択で絞る前の顔なので、選択から外した顔を 3D で覆い直すことはない。
+            let profile = ProfileMeshResources.service == nil
+                ? [] : Self.profileMeshes(scanner: liveScanner, image: img, faces: detection.faces)
             // 検出結果は**署名を待たずに**記録する。in-flight ガードもここで下りるので、
             // 次のフレームの検出は署名の完了に引っ張られない（`liveSignatureQueue` の doc）。
             Task { @MainActor in
+                if generation == self?.timelineGeneration { self?.liveProfileMeshes = (timeSec, profile) }
                 self?.storeLiveDetection(detection, at: timeSec, source: img,
                                          generation: generation)
             }

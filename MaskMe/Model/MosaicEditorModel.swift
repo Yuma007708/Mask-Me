@@ -838,13 +838,31 @@ public final class MosaicEditorModel: ObservableObject {
     /// 478 点が外れた横顔を 3D メッシュで覆う（機能フラグ・資源が揃わなければ空＝従来どおり）。
     /// 写真は 1 回だけ検出するので、ここで当てはめて持つ（検出キャッシュには書かない）。
     private func makeProfileMeshes(for image: UIImage, faces: [FaceLandmarkSet]) -> [ProfileMeshFrame] {
+        Self.profileMeshes(scanner: landmarker, image: image, faces: faces)
+    }
+
+    /// 478 点が外れた顔の 3D メッシュを作る共通部（写真・ライブプレビュー）。`faces` は**選択で絞る前**の顔。
+    /// 呼び出し側のスレッド制約: `scanner` はそのスレッド（検出キュー等）で使ってよいものを渡す。
+    nonisolated static func profileMeshes(
+        scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet]
+    ) -> [ProfileMeshFrame] {
         guard let service = ProfileMeshResources.service, let cg = image.cgImage else { return [] }
         let (w, h) = (Float(cg.width), Float(cg.height))
-        return landmarker.profileCandidateBoxes(in: image, excluding: faces).flatMap { box -> [ProfileMeshFrame] in
+        return scanner.profileCandidateBoxes(in: image, excluding: faces).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
-            let skin = landmarker.profileSkinMask(in: image, around: box)
+            let skin = scanner.profileSkinMask(in: image, around: box)
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
         }
+    }
+
+    /// ライブプレビュー用: 直近のライブ検出に付けて作った 3D メッシュ（合成時刻つき）。
+    /// 表示は `profileMeshesForRendering(at:)` が鮮度を見て返す（シークで古い絵が残らないように）。
+    var liveProfileMeshes: (time: Double, meshes: [ProfileMeshFrame])?
+
+    /// 合成時刻 `t` のプレビューに重ねる横顔メッシュ。作った時刻から 0.35 秒以内のものだけ。
+    func profileMeshesForRendering(at t: Double) -> [ProfileMeshFrame] {
+        guard faceMosaicOn, let live = liveProfileMeshes, abs(live.time - t) <= 0.35 else { return [] }
+        return live.meshes
     }
 
     public func load(videoURL url: URL) {
