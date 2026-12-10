@@ -102,6 +102,51 @@ final class DiagProfileMissTests: XCTestCase {
         }
     }
 
+    /// **診断**（合否の門番ではない）: 横顔の検出器比較。3D 経路の検出器に何を使うか
+    /// （SCRFD は重みが非商用のため使えない）を決めるため、`profile.mov` を 0.1 秒刻みで
+    /// 走査し、YuNet・BlazeFace（MediaPipe の顔検出）・Face Landmarker（参考）の
+    /// 検出率を並べる。数字を print するだけ。
+    func test_Diag_profileDetectorComparison() async throws {
+        guard let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("face_landmarker.task が見つかりません")
+        }
+        guard let src = FixtureLoader.videoURL(named: "profile") else {
+            throw XCTSkip("Fixtures/profile.mov がありません")
+        }
+        let asset = AVURLAsset(url: src)
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+
+        let yunet = YuNetFaceDetector()
+        let blaze = MediaPipeFaceBBoxDetector()
+        let landmarker = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+
+        var total = 0, yunetHit = 0, blazeHit = 0, lmHit = 0, anyHit = 0
+        var line = ""
+        var time = 0.0
+        while time < duration {
+            defer { time += 0.1 }
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil) else { continue }
+            let image = UIImage(cgImage: cg)
+            total += 1
+            let y = !yunet.detectFaceBoundingBoxes(in: image).isEmpty
+            let b = !blaze.detectFaceBoundingBoxes(in: image).isEmpty
+            let l = landmarker.landmarks(in: image) != nil
+            if y { yunetHit += 1 }
+            if b { blazeHit += 1 }
+            if l { lmHit += 1 }
+            if y || b || l { anyHit += 1 }
+            line += "\(y ? "Y" : "-")\(b ? "B" : "-")\(l ? "L" : "-") "
+        }
+        print("[DIAG-DETCMP] frames=\(total) YuNet=\(yunetHit) BlazeFace=\(blazeHit) "
+              + "Landmarker=\(lmHit) いずれか=\(anyHit)")
+        print("[DIAG-DETCMP] 並び(Y=YuNet B=BlazeFace L=Landmarker): \(line)")
+    }
+
     /// **診断**: 検出が落ちる末尾区間が、書き出しで実際に素通しになっているか。
     ///
     /// コードを読む限り `DetectionBridge` は片側にしか検出が無いと空を返すので
