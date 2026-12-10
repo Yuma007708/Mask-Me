@@ -11,8 +11,9 @@ final class ProfileRimExtensionTests: XCTestCase {
 
     private func cells(skin: @escaping (Int, Int) -> Bool, faceHeight: Float = 80) -> ProfileRimExtension.Cells {
         ProfileRimExtension.cells(
-            posed: posed, visibleTriangles: triangles, canonical: canonical,
-            faceHeight: faceHeight, imageSize: SIMD2(200, 200), isSkin: skin, cellSize: 4)
+            .init(posed: posed, visibleTriangles: triangles, canonical: canonical,
+                  faceHeight: faceHeight, imageSize: SIMD2(200, 200), cellSize: 4),
+            isSkin: skin)
     }
 
     func test_noSkin_addsNothing() {
@@ -52,10 +53,10 @@ final class ProfileRimExtensionTests: XCTestCase {
     func test_vertexBudget_neverOverflowsUInt16() {
         // 巨大な画像・全面が肌でも、頂点数が UInt16 に収まる（セルを自動で粗くする）。
         let big = ProfileRimExtension.cells(
-            posed: [SIMD2(0, 0), SIMD2(4000, 0), SIMD2(4000, 4000), SIMD2(0, 4000)],
-            visibleTriangles: [0, 1, 2],
-            canonical: canonical, faceHeight: 4000, imageSize: SIMD2(5000, 5000),
-            isSkin: { _, _ in true }, cellSize: 1)
+            .init(posed: [SIMD2(0, 0), SIMD2(4000, 0), SIMD2(4000, 4000), SIMD2(0, 4000)],
+                  visibleTriangles: [0, 1, 2], canonical: canonical, faceHeight: 4000,
+                  imageSize: SIMD2(5000, 5000), cellSize: 1),
+            isSkin: { _, _ in true })
         XCTAssertLessThanOrEqual(4 + big.posed.count, Int(UInt16.max))
     }
 }
