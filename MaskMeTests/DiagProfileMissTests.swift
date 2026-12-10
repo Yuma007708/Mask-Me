@@ -370,6 +370,50 @@ final class DiagProfileMissTests: XCTestCase {
         try XCTUnwrap(on.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_on.png"))
     }
 
+    /// **診断**: ヨー角の閾値を決めるための走査。動画を細かい刻み（既定 0.05 秒＝実質スロー再生）で
+    /// 切り出し、各フレームで「MediaPipe が顔を拾えたか」「478 点由来のヨー概算」「3DDFA で当てはめた
+    /// 3D のヨー（基準）」を並べて出す。`TEST_RUNNER_MASKME_3DDFA_DIR` / `_VIDEO` / `_STEP` が要る。
+    @MainActor
+    func test_Diag_yawThresholdSweep() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let video = env["MASKME_3DDFA_VIDEO"], let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO が未設定、または face_landmarker.task が無い")
+        }
+        let step = Double(env["MASKME_3DDFA_STEP"] ?? "") ?? 0.05
+        ProfileMeshFeature.isEnabled = true
+        defer { ProfileMeshFeature.isEnabled = false }
+        let service = try XCTUnwrap(ProfileMeshResources.service)
+        let asset = AVURLAsset(url: URL(fileURLWithPath: video))
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let landmarker = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+        let yunet = YuNetFaceDetector()
+        var time = 0.0
+        print("[YAWSWEEP] t, mp(0/1), mpYaw, yaw3D, yunet(0/1)")
+        while time < duration {
+            defer { time += step }
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil) else { continue }
+            let image = UIImage(cgImage: cg)
+            let mp = landmarker.landmarks(in: image)
+            let mpYaw = mp.flatMap { ProfileMeshSelector.yawDegrees($0) }
+            let boxes = yunet.detectFaceBoundingBoxes(in: image)
+            var yaw3D: Float?
+            if let box = boxes.first {
+                let (w, h) = (Float(cg.width), Float(cg.height))
+                let px = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
+                yaw3D = service.fit(image: cg, box: px).flatMap { ProfileMeshSelector.yawDegrees(fitted: $0) }
+            }
+            print(String(format: "[YAWSWEEP] %.2f, %d, %@, %@, %d", time, mp == nil ? 0 : 1,
+                         mpYaw.map { String(format: "%.0f", $0) } ?? "-",
+                         yaw3D.map { String(format: "%.0f", $0) } ?? "-", boxes.isEmpty ? 0 : 1))
+        }
+    }
+
     private static func scaled(_ image: UIImage, factor: CGFloat) -> UIImage? {
         let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
         let format = UIGraphicsImageRendererFormat.default()

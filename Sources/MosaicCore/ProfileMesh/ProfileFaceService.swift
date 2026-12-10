@@ -79,6 +79,10 @@ public enum ProfileMeshResources {
         if let path = ProcessInfo.processInfo.environment[directoryEnvironmentKey] {
             candidates.append(URL(fileURLWithPath: path))
         }
+        // 個人テスト用: アプリの Documents/ProfileMesh（`devicectl` / `simctl` でコピーする。Git・配布物には入らない）。
+        if let docs = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            candidates.append(docs.appendingPathComponent("ProfileMesh"))
+        }
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("ProfileMesh") {
             candidates.append(bundled)
         }

@@ -47,4 +47,14 @@ public enum ProfileMeshSelector {
         let bias = min(max(abs(dl - dr) / (dl + dr), 0), 1)
         return asin(bias) * 180 / .pi
     }
+
+    /// 3DDFA で当てはめた 68 点（x, y は画像 px、z は奥行き）から顔の向き（ヨー角の大きさ、度）を出す。
+    /// 輪郭の両端（0 番と 16 番）の奥行き差と横幅の比から `atan2` で求める。正面で 0°、真横で 90° に近づく。
+    /// 478 点由来の概算（`yawDegrees(_:)`）の**基準（正解側）**として、閾値の検証に使う。
+    public static func yawDegrees(fitted points: [SIMD3<Float>]) -> Float? {
+        guard points.count >= 17 else { return nil }
+        let dx = abs(points[16].x - points[0].x), dz = abs(points[16].z - points[0].z)
+        guard dx + dz > 1e-6 else { return nil }
+        return atan2(dz, dx) * 180 / .pi
+    }
 }
