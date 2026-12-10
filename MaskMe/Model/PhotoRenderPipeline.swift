@@ -55,15 +55,20 @@ enum PhotoRenderPipeline {
         let backgroundMask: MaskBuffer?
         /// 背景モザイクのブロックサイズ。
         let backgroundBlockSize: Float
+        /// 478 点が外れた横顔の 3D メッシュ（**素材フレーム基準**の正規化座標。`landmarkSets` と同じく
+        /// 回転後フレームへの写像はこの関数の内部で 1 回だけ掛ける）。既定は空＝従来と同じ絵。
+        let profileMeshes: [ProfileMeshFrame]
 
         init(landmarkSets: [FaceLandmarkSet] = [],
              additionalPaths: [FaceMaskBuilder.RegionPath] = [],
              backgroundMask: MaskBuffer? = nil,
-             backgroundBlockSize: Float = 28) {
+             backgroundBlockSize: Float = 28,
+             profileMeshes: [ProfileMeshFrame] = []) {
             self.landmarkSets = landmarkSets
             self.additionalPaths = additionalPaths
             self.backgroundMask = backgroundMask
             self.backgroundBlockSize = backgroundBlockSize
+            self.profileMeshes = profileMeshes
         }
     }
 
@@ -147,6 +152,14 @@ enum PhotoRenderPipeline {
             }
         }
 
+        // 2b) 横顔の 3D メッシュ（478 点が外れた顔だけ。空なら 1 パスも発行しない）。
+        //     `current` が元素材と同じテクスチャのことがあるので、新しいテクスチャへ描く。
+        if !mosaic.profileMeshes.isEmpty,
+           let out = renderer.renderProfileMeshesToNewTexture(
+               input: current, meshes: layout.remapStill(mosaic.profileMeshes)) {
+            current = out
+        }
+
         // 3) 背景モザイク（平面）。人物前景を反転したマスクで背景だけを処理する。
         //    セグメンテーションは回転前の生画像に対して行われているため、ここで
         //    マスクを回転後フレームへ写してから使う（`MaskBuffer.oriented` は
@@ -172,5 +185,20 @@ enum PhotoRenderPipeline {
         }
 
         return current
+    }
+}
+
+extension TimelineRenderLayout {
+    /// 横顔メッシュの姿勢側座標を、回転後フレームへ写す（顔ランドマークと同じ `remapStill`）。
+    func remapStill(_ meshes: [ProfileMeshFrame]) -> [ProfileMeshFrame] {
+        meshes.map { mesh in
+            let carrier = FaceLandmarkSet(
+                points: mesh.posedUV.map { FaceLandmark(x: $0.x, y: $0.y) }, confidence: 1)
+            guard let moved = remapStill([carrier]).first, moved.points.count == mesh.posedUV.count else { return mesh }
+            return ProfileMeshFrame(
+                frontalUV: mesh.frontalUV,
+                posedUV: moved.points.map { SIMD2($0.x, $0.y) },
+                triangles: mesh.triangles)
+        }
     }
 }

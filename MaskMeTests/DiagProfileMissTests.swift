@@ -345,6 +345,31 @@ final class DiagProfileMissTests: XCTestCase {
         }
     }
 
+    /// **診断**: 横顔用 3D メッシュ（機能フラグ・資源あり）を写真の経路へ通した絵を PNG に出す。
+    /// `TEST_RUNNER_MASKME_3DDFA_DIR`（資源フォルダ）・`TEST_RUNNER_MASKME_3DDFA_PHOTO`（写真）・
+    /// `TEST_RUNNER_MASKME_3DDFA_OUT`（出力先）があるときだけ動く。フラグ OFF の絵も並べて出す。
+    @MainActor
+    func test_Diag_profileMeshPhoto() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let photo = env["MASKME_3DDFA_PHOTO"], let out = env["MASKME_3DDFA_OUT"],
+              let image = UIImage(contentsOfFile: photo) else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _PHOTO / _OUT が未設定")
+        }
+        func render(flag: Bool) throws -> UIImage {
+            ProfileMeshFeature.isEnabled = flag
+            let model = MosaicEditorModel(mode: .photo, recents: RecentItemsStore())
+            model.load(image: image)
+            print("[3DDFA-APP] flag=\(flag) detected=\(model.detectedFaces.count) meshes=\(model.profileMeshes.count)")
+            return try XCTUnwrap(model.previewImage)
+        }
+        defer { ProfileMeshFeature.isEnabled = false }
+        let off = try render(flag: false)
+        let on = try render(flag: true)
+        try XCTUnwrap(off.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_off.png"))
+        try XCTUnwrap(on.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_on.png"))
+    }
+
     private static func scaled(_ image: UIImage, factor: CGFloat) -> UIImage? {
         let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
         let format = UIGraphicsImageRendererFormat.default()

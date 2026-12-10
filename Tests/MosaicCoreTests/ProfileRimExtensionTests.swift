@@ -60,3 +60,15 @@ final class ProfileRimExtensionTests: XCTestCase {
         XCTAssertLessThanOrEqual(4 + big.posed.count, Int(UInt16.max))
     }
 }
+
+final class ProfileSkinMaskTests: XCTestCase {
+    func test_contains_mapsImagePixelsThroughOriginAndScale() {
+        // 2×2 のマスク（左上と右下が肌）。元画像では (100,200) を左上に、1 画素 = 10px。
+        let mask = ProfileSkinMask(bytes: [1, 0, 0, 1], width: 2, height: 2, originX: 100, originY: 200, scale: 10)
+        XCTAssertTrue(mask.contains(105, 205))
+        XCTAssertFalse(mask.contains(115, 205))
+        XCTAssertTrue(mask.contains(115, 215))
+        XCTAssertFalse(mask.contains(99, 205), "切り出しの外")
+        XCTAssertFalse(mask.contains(125, 205), "切り出しの外")
+    }
+}

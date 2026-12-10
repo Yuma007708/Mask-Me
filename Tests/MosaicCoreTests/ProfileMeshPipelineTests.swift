@@ -125,3 +125,26 @@ final class ProfileMeshPipelineTests: XCTestCase {
         XCTAssertFalse(renderer.renderProfileMeshes(on: texture, meshes: []), "メッシュ無しは何もしない")
     }
 }
+
+final class ProfileFitGateTests: XCTestCase {
+    /// 高さ 100・幅 80 の 68 点（残りは同じ点）を、枠の中心から `shift` ずらして作る。
+    private func points(height: Float, shift: SIMD2<Float> = .zero) -> [SIMD3<Float>] {
+        (0..<78).map { i in
+            let t = Float(i % 68) / 67
+            return SIMD3(200 + shift.x + (t - 0.5) * 80, 300 + shift.y + (t - 0.5) * height, 0)
+        }
+    }
+    private let box: [Float] = [150, 240, 250, 360]   // 100×120、中心 (200, 300)
+
+    func test_gate_acceptsMeasuredRange() {
+        XCTAssertTrue(ProfileFitGate.accepts(points: points(height: 86), box: box), "実測 0.70〜0.78 付近")
+    }
+
+    func test_gate_rejectsRunawayFits() {
+        XCTAssertFalse(ProfileFitGate.accepts(points: points(height: 20), box: box), "小さすぎる")
+        XCTAssertFalse(ProfileFitGate.accepts(points: points(height: 300), box: box), "大きすぎる")
+        XCTAssertFalse(ProfileFitGate.accepts(points: points(height: 86, shift: SIMD2(80, 0)), box: box), "枠から外れる")
+        XCTAssertFalse(ProfileFitGate.accepts(points: [], box: box))
+        XCTAssertFalse(ProfileFitGate.accepts(points: points(height: 86), box: [0, 0, 0, 0]))
+    }
+}

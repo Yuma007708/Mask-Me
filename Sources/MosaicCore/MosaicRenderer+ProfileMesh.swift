@@ -19,4 +19,19 @@ extension MosaicRenderer {
         }
         return drew
     }
+
+    /// `input` は変えずに、横顔メッシュを重ねた**新しいテクスチャ**を返す（写真の描画用）。
+    /// `input` が元素材のテクスチャと同一のことがあるため、その場描画は使えない。
+    public func renderProfileMeshesToNewTexture(
+        input: MTLTexture, meshes: [ProfileMeshFrame], waitForCompletion: Bool = false
+    ) -> MTLTexture? {
+        guard let meshRenderer, let first = meshes.first,
+              let output = MetalTextureUtilities.makeOutputTexture(like: input, device: device) else { return nil }
+        let rest = Array(meshes.dropFirst())
+        guard meshRenderer.render(
+            input: input, output: output, geometry: first, block: params.block,
+            waitForCompletion: rest.isEmpty ? waitForCompletion : true) else { return nil }
+        if !rest.isEmpty { renderProfileMeshes(on: output, meshes: rest, waitForCompletion: waitForCompletion) }
+        return output
+    }
 }
