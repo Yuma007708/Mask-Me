@@ -12,7 +12,24 @@ import simd
 /// region (no separate contour mask needed). Requires a full 478-point mesh.
 ///
 /// GPU-only; behaviour can only be verified on a device / simulator.
+/// 少数頂点メッシュ（横顔用）1 フレーム分の頂点と三角形。座標は 0…1 の正規化座標。
+struct ProfileMeshFrame {
+    /// 正面キャノニカル側の UV（頂点ごと）。
+    let frontalUV: [SIMD2<Float>]
+    /// 画像上の姿勢側の UV（同じ頂点順）。
+    let posedUV: [SIMD2<Float>]
+    /// 向き判定済みの三角形（`ProfileMeshGeometry.visibleTriangles`）。
+    let triangles: [UInt16]
+}
+
 final class FaceMeshMosaicRenderer {
+    /// 1 回の描画に使う頂点バッファと三角形（インデックス）バッファ。
+    private struct MeshBuffers {
+        let vertices: MTLBuffer
+        let indices: MTLBuffer
+        let indexCount: Int
+    }
+
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let frontalizePipeline: MTLRenderPipelineState
@@ -88,6 +105,44 @@ final class FaceMeshMosaicRenderer {
         guard let vertexBuffer = makeVertexBuffer(landmarks: landmarks, vertexCount: vertexCount) else {
             return false
         }
+        return renderMesh(
+            input: input, output: output,
+            mesh: MeshBuffers(vertices: vertexBuffer, indices: indexBuffer, indexCount: indexCount),
+            block: block, waitForCompletion: waitForCompletion)
+    }
+
+    /// 少数頂点の顔メッシュ（横顔用の 3DDFA 由来 78 点など）で同じ手順を描く。
+    /// `frontalUV` / `posedUV` は 0…1 の正規化座標（頂点ごとに 1 対 1）。
+    /// `triangles` は呼び出し側が向き判定済みのもの（`ProfileMeshGeometry.visibleTriangles`）。
+    func render(
+        input: MTLTexture,
+        output: MTLTexture,
+        geometry: ProfileMeshFrame,
+        block: Float,
+        waitForCompletion: Bool
+    ) -> Bool {
+        let (frontalUV, posedUV, triangles) = (geometry.frontalUV, geometry.posedUV, geometry.triangles)
+        guard frontalUV.count == posedUV.count, !triangles.isEmpty else { return false }
+        let verts = zip(frontalUV, posedUV).map { SIMD4<Float>($0.x, $0.y, $1.x, $1.y) }
+        guard let vertexBuffer = device.makeBuffer(
+                bytes: verts, length: verts.count * MemoryLayout<SIMD4<Float>>.stride, options: []),
+              let customIndices = device.makeBuffer(
+                bytes: triangles, length: triangles.count * MemoryLayout<UInt16>.stride, options: []) else {
+            return false
+        }
+        return renderMesh(
+            input: input, output: output,
+            mesh: MeshBuffers(vertices: vertexBuffer, indices: customIndices, indexCount: triangles.count),
+            block: block, waitForCompletion: waitForCompletion)
+    }
+
+    private func renderMesh(
+        input: MTLTexture,
+        output: MTLTexture,
+        mesh: MeshBuffers,
+        block: Float,
+        waitForCompletion: Bool
+    ) -> Bool {
         guard ensureCanvasTextures(),
               let frontTexture, let frontPixTexture,
               let posed = ensurePosedTexture(width: output.width, height: output.height),
@@ -96,9 +151,9 @@ final class FaceMeshMosaicRenderer {
         }
 
         copy(input: input, to: posed, in: commandBuffer)
-        frontalize(input: input, into: frontTexture, vertices: vertexBuffer, in: commandBuffer)
+        frontalize(input: input, into: frontTexture, mesh: mesh, in: commandBuffer)
         pixelate(from: frontTexture, into: frontPixTexture, block: block, in: commandBuffer)
-        rewarp(from: frontPixTexture, into: posed, vertices: vertexBuffer, in: commandBuffer)
+        rewarp(from: frontPixTexture, into: posed, mesh: mesh, in: commandBuffer)
         copy(input: posed, to: output, in: commandBuffer)
 
         commandBuffer.commit()
@@ -143,7 +198,7 @@ final class FaceMeshMosaicRenderer {
 
     private func frontalize(
         input: MTLTexture, into target: MTLTexture,
-        vertices: MTLBuffer, in buffer: MTLCommandBuffer
+        mesh: MeshBuffers, in buffer: MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -152,11 +207,11 @@ final class FaceMeshMosaicRenderer {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(frontalizePipeline)
-        encoder.setVertexBuffer(vertices, offset: 0, index: 0)
+        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         encoder.setFragmentTexture(input, index: 0)
         encoder.drawIndexedPrimitives(
-            type: .triangle, indexCount: indexCount,
-            indexType: .uint16, indexBuffer: indexBuffer, indexBufferOffset: 0
+            type: .triangle, indexCount: mesh.indexCount,
+            indexType: .uint16, indexBuffer: mesh.indices, indexBufferOffset: 0
         )
         encoder.endEncoding()
     }
@@ -183,7 +238,7 @@ final class FaceMeshMosaicRenderer {
 
     private func rewarp(
         from source: MTLTexture, into target: MTLTexture,
-        vertices: MTLBuffer, in buffer: MTLCommandBuffer
+        mesh: MeshBuffers, in buffer: MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -191,11 +246,11 @@ final class FaceMeshMosaicRenderer {
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(rewarpPipeline)
-        encoder.setVertexBuffer(vertices, offset: 0, index: 0)
+        encoder.setVertexBuffer(mesh.vertices, offset: 0, index: 0)
         encoder.setFragmentTexture(source, index: 0)
         encoder.drawIndexedPrimitives(
-            type: .triangle, indexCount: indexCount,
-            indexType: .uint16, indexBuffer: indexBuffer, indexBufferOffset: 0
+            type: .triangle, indexCount: mesh.indexCount,
+            indexType: .uint16, indexBuffer: mesh.indices, indexBufferOffset: 0
         )
         encoder.endEncoding()
     }

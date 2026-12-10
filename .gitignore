@@ -31,3 +31,7 @@ MaskMeTests/Fixtures/**
 !MaskMeTests/Fixtures/faces/.gitkeep
 !MaskMeTests/Fixtures/nonfaces/
 !MaskMeTests/Fixtures/nonfaces/.gitkeep
+
+# 3D版の原本・モデル・係数（ライセンス確認前のため公開しない）
+yumafit_3ddfa/
+tools-3d/

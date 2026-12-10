@@ -97,9 +97,14 @@ public enum ProfileMeshGeometry {
 
     /// メッシュを中心（点の平均）から `factor` 倍に広げる。3DDFA の 68 点は顔の輪郭の
     /// 少し内側なので、そのままだと縁の肌が覆われない。
-    public static func scaled(_ points: [SIMD2<Float>], by factor: Float) -> [SIMD2<Float>] {
+    /// `centerPointCount` を渡すと、先頭からその数の点の平均を中心にする（3DDFA は 68 点の平均。
+    /// 額の補助点を含めると中心が上へずれる）。
+    public static func scaled(
+        _ points: [SIMD2<Float>], by factor: Float, centerPointCount: Int? = nil
+    ) -> [SIMD2<Float>] {
         guard !points.isEmpty else { return [] }
-        let c = points.reduce(SIMD2<Float>.zero, +) / Float(points.count)
+        let n = min(max(centerPointCount ?? points.count, 1), points.count)
+        let c = points[0..<n].reduce(SIMD2<Float>.zero, +) / Float(n)
         return points.map { c + ($0 - c) * factor }
     }
 }

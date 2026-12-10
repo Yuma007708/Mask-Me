@@ -31,3 +31,21 @@
 
 → SCRFD は使えない。代替の検出器（既存の YuNet = MIT、MediaPipe BlazeFace full-range など）で
 横顔の検出率を実測して選ぶ。
+
+## 実装状況（静止画スライス）
+
+- `Sources/MosaicCore/ProfileMesh/TDDFAShape.swift` — 62 パラメータ → 78 点（68 点＋額の補助 10 点）、
+  キャノニカル UV、ROI 計算。Python 参照実装と数値一致（0.02px 以内）をテストで固定。
+- `Sources/MosaicCore/ProfileMesh/TDDFAFitter.swift` — Core ML（3DDFA_V2、120×120 入力）で当てはめ。
+  **入力の第 1 チャンネルは B**（元の TFLite 版に BGR 配列をそのまま渡していた名残。R/B を入れ替えて渡す）。
+- `FaceMeshMosaicRenderer.render(input:output:geometry:block:waitForCompletion:)` — 任意メッシュの描画口を追加。
+  既存の 478 点経路の挙動は変えていない。ブロックの粗さ換算（粗さ×256/380）は既存と共通。
+- 検証は `Tests/MosaicCoreTests/TDDFAProfileMeshTests.swift`。基底・モデルは公開リポジトリに置かないため、
+  環境変数 `MASKME_3DDFA_DIR` / `MASKME_3DDFA_MODEL` / `MASKME_3DDFA_FRAMES` があるときだけ動く（無ければスキップ）。
+
+### 未実装・要判断
+- 横顔の鼻先・唇のはみ出し補い（肌領域セグメンテーションで最寄り UV を借りる）。真横では鼻先・唇がメッシュの外に出るため**必須**。
+- 動画での追従（前フレームの 78 点から ROI、EMA 0.6）、検出器（YuNet）との結線、MediaPipe 経路との切り替え条件。
+- Core ML 版は iOS 17.0 以上。アプリは iOS 16.0+ のため、iOS 16 では 3D 経路を無効にして従来経路のまま。
+- **ライセンス（配布前に必ず確認）**: 平均顔・形状/表情の基底は Basel Face Model 由来で、BFM は非商用研究用の条件。
+  課金アプリへ同梱する前に権利関係を確認する。確認が済むまで基底・モデルは Git に入れない（`.gitignore` 済み）。
