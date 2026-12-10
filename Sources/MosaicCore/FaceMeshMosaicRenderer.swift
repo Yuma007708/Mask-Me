@@ -12,16 +12,6 @@ import simd
 /// region (no separate contour mask needed). Requires a full 478-point mesh.
 ///
 /// GPU-only; behaviour can only be verified on a device / simulator.
-/// 少数頂点メッシュ（横顔用）1 フレーム分の頂点と三角形。座標は 0…1 の正規化座標。
-struct ProfileMeshFrame {
-    /// 正面キャノニカル側の UV（頂点ごと）。
-    let frontalUV: [SIMD2<Float>]
-    /// 画像上の姿勢側の UV（同じ頂点順）。
-    let posedUV: [SIMD2<Float>]
-    /// 向き判定済みの三角形（`ProfileMeshGeometry.visibleTriangles`）。
-    let triangles: [UInt16]
-}
-
 final class FaceMeshMosaicRenderer {
     /// 1 回の描画に使う頂点バッファと三角形（インデックス）バッファ。
     private struct MeshBuffers {
