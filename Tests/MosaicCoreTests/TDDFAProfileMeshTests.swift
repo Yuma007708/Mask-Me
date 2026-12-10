@@ -108,6 +108,26 @@ final class TDDFAProfileMeshTests: XCTestCase {
         XCTAssertTrue(CGImageDestinationFinalize(dest))
     }
 
+    private func rimCells(
+        frames: URL, name: String, posed: [SIMD2<Float>], visible: [UInt16],
+        canonical: [SIMD2<Float>], image: CGImage
+    ) throws -> ProfileRimExtension.Cells? {
+        let url = frames.appendingPathComponent("skin_\(name).png")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let mask = try loadCGImage(url)
+        let (w, h) = (mask.width, mask.height)
+        var gray = [UInt8](repeating: 0, count: w * h)
+        let ctx = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+        ctx.draw(mask, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let ys = posed[0..<68].map { $0.y }
+        return ProfileRimExtension.cells(
+            posed: posed, visibleTriangles: visible, canonical: canonical,
+            faceHeight: (ys.max() ?? 0) - (ys.min() ?? 0),
+            imageSize: SIMD2(image.width, image.height),
+            isSkin: { x, y in x >= 0 && y >= 0 && x < w && y < h && gray[y * w + x] > 127 })
+    }
+
     /// 横顔を含む静止画へ、3DDFA 78 点メッシュのモザイクを実際に掛けて PNG に出す（目視用）。
     /// `MASKME_3DDFA_MODEL`（.mlpackage）と `MASKME_3DDFA_FRAMES`（`gold.json` と `f_*.png` のあるフォルダ）が要る。
     func test_endToEnd_rendersProfileMosaic() throws {
@@ -154,11 +174,20 @@ final class TDDFAProfileMeshTests: XCTestCase {
 
             let input = try texture(from: image, device: device)
             let output = try texture(from: image, device: device)
+            var geometry = ProfileMeshFrame(
+                frontalUV: canonical, posedUV: posed.map { $0 / size }, triangles: visible)
+            // 肌領域があれば、真横ではみ出す鼻先・唇の補いを足す。
+            let rim = try rimCells(
+                frames: frames, name: name, posed: posed, visible: visible,
+                canonical: canonical, image: image)
+            if let rim {
+                geometry = ProfileMeshFrame(
+                    frontalUV: canonical + rim.frontal, posedUV: (posed + rim.posed).map { $0 / size },
+                    triangles: visible + rim.triangles)
+                print("[3DDFA] \(name) 補いセル \(rim.cellCount)")
+            }
             XCTAssertTrue(renderer.render(
-                input: input, output: output,
-                geometry: ProfileMeshFrame(
-                    frontalUV: canonical, posedUV: posed.map { $0 / size }, triangles: visible),
-                block: 40, waitForCompletion: true))
+                input: input, output: output, geometry: geometry, block: 40, waitForCompletion: true))
             if let dir = env["MASKME_3DDFA_OUT"] {
                 try writePNG(output, to: URL(fileURLWithPath: dir).appendingPathComponent("sw_\(name).png"))
             }
