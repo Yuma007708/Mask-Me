@@ -414,6 +414,48 @@ final class DiagProfileMissTests: XCTestCase {
         }
     }
 
+    /// **診断**: 動画の書き出し経路で、横顔の 3D メッシュ（フラグ ON）が掛かるかを OFF と並べて見る。
+    /// `TEST_RUNNER_MASKME_3DDFA_DIR` / `_VIDEO` / `_OUT` が要る。指定時刻のフレームを PNG（off_/on_）に出す。
+    @MainActor
+    func test_Diag_profileMeshVideoExport() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let video = env["MASKME_3DDFA_VIDEO"], let out = env["MASKME_3DDFA_OUT"],
+              let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO / _OUT が未設定、または face_landmarker.task が無い")
+        }
+        defer { ProfileMeshFeature.isEnabled = false }
+        let times: [Double] = [2.2, 2.4, 2.5, 2.7, 3.2, 4.0]
+        for flag in [false, true] {
+            ProfileMeshFeature.isEnabled = flag
+            let asset = AVURLAsset(url: URL(fileURLWithPath: video))
+            let duration = CMTimeGetSeconds(try await asset.load(.duration))
+            let sourceID = UUID()
+            let clips = [TimelineClip(sourceID: sourceID, sourceStart: 0, sourceEnd: duration)]
+            let composition = try await TimelineCompositionBuilder()
+                .build(clips: clips, sources: [sourceID: asset], isPro: true).composition
+            let exporter = VideoMosaicExporter(
+                renderer: try MosaicRenderer(evaluator: TrackingEvaluator(smoothing: 1.0)),
+                landmarker: try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .video))
+            let outURL = try await exporter.export(
+                asset: composition, mapping: TimelineMapping(clips: clips),
+                applyRanges: [MosaicApplyRange(clipID: clips[0].id, sourceID: sourceID,
+                                               sourceStart: 0, sourceEnd: duration)]) { _ in }
+            defer { try? FileManager.default.removeItem(at: outURL) }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: outURL))
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for time in times {
+                guard let cg = try? generator.copyCGImage(
+                    at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
+                      let png = UIImage(cgImage: cg).pngData() else { continue }
+                try png.write(to: URL(fileURLWithPath: out)
+                    .appendingPathComponent("\(flag ? "on" : "off")_\(String(format: "%.1f", time)).png"))
+            }
+        }
+    }
+
     private static func scaled(_ image: UIImage, factor: CGFloat) -> UIImage? {
         let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
         let format = UIGraphicsImageRendererFormat.default()
