@@ -70,57 +70,12 @@ final class TDDFAProfileMeshTests: XCTestCase {
 
     // MARK: - 端から端まで（Core ML → 78 点メッシュ → 既存レンダラー）
 
-    private func loadCGImage(_ url: URL) throws -> CGImage {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw XCTSkip("画像を読めない: \(url.path)") }
-        return image
-    }
-
-    private func texture(from image: CGImage, device: MTLDevice) throws -> MTLTexture {
-        let (w, h) = (image.width, image.height)
-        var bytes = [UInt8](repeating: 0, count: w * h * 4)
-        let context = CGContext(
-            data: &bytes, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
-        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
-        descriptor.storageMode = .shared
-        let tex = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
-        tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: w * 4)
-        return tex
-    }
-
-    private func writePNG(_ tex: MTLTexture, to url: URL) throws {
-        let (w, h) = (tex.width, tex.height)
-        var bytes = [UInt8](repeating: 0, count: w * h * 4)
-        tex.getBytes(&bytes, bytesPerRow: w * 4, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
-        let context = bytes.withUnsafeMutableBytes { raw in
-            CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                      space: CGColorSpaceCreateDeviceRGB(),
-                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        }
-        let image = try XCTUnwrap(context?.makeImage())
-        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(dest, image, nil)
-        XCTAssertTrue(CGImageDestinationFinalize(dest))
-    }
-
     private func rimCells(
         maskURL url: URL, input: ProfileRimExtension.Input
     ) throws -> ProfileRimExtension.Cells? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let mask = try loadCGImage(url)
-        let (w, h) = (mask.width, mask.height)
-        var gray = [UInt8](repeating: 0, count: w * h)
-        let ctx = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
-                            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
-        ctx.draw(mask, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return ProfileRimExtension.cells(input) { x, y in
-            x >= 0 && y >= 0 && x < w && y < h && gray[y * w + x] > 127
-        }
+        let mask = try TDDFATestSupport.grayMask(url)
+        return ProfileRimExtension.cells(input) { mask.contains($0, $1) }
     }
 
     /// 横顔を含む静止画へ、3DDFA 78 点メッシュのモザイクを実際に掛けて PNG に出す（目視用）。
@@ -145,7 +100,7 @@ final class TDDFAProfileMeshTests: XCTestCase {
         for (name, entry) in entries.sorted(by: { $0.key < $1.key }) {
             let box = (entry["box"] as? [Double] ?? []).map { Float($0) }
             let pyPts = (entry["pts"] as? [[Double]] ?? [])   // [3][78]
-            let image = try loadCGImage(frames.appendingPathComponent("f_\(name).png"))
+            let image = try TDDFATestSupport.loadCGImage(frames.appendingPathComponent("f_\(name).png"))
             let pts = try fitter.fit(image: image, box: box)
             XCTAssertEqual(pts.count, 78)
 
@@ -167,8 +122,8 @@ final class TDDFAProfileMeshTests: XCTestCase {
                 triangles: canonicalTriangles, canonical: canonical, posed: posed)
             print("[3DDFA] \(name) 三角形 \(visible.count / 3)/\(canonicalTriangles.count / 3)")
 
-            let input = try texture(from: image, device: device)
-            let output = try texture(from: image, device: device)
+            let input = try TDDFATestSupport.texture(from: image, device: device)
+            let output = try TDDFATestSupport.texture(from: image, device: device)
             var geometry = ProfileMeshFrame(
                 frontalUV: canonical, posedUV: posed.map { $0 / size }, triangles: visible)
             // 肌領域があれば、真横ではみ出す鼻先・唇の補いを足す。
@@ -188,7 +143,7 @@ final class TDDFAProfileMeshTests: XCTestCase {
             XCTAssertTrue(renderer.render(
                 input: input, output: output, geometry: geometry, block: 40, waitForCompletion: true))
             if let dir = env["MASKME_3DDFA_OUT"] {
-                try writePNG(output, to: URL(fileURLWithPath: dir).appendingPathComponent("sw_\(name).png"))
+                try TDDFATestSupport.writePNG(output, to: URL(fileURLWithPath: dir).appendingPathComponent("sw_\(name).png"))
             }
         }
     }
