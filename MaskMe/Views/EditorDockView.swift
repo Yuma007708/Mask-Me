@@ -28,6 +28,16 @@ struct EditorDockView: View {
     /// `root` に並べる編集の道具。タイムライン側の文脈（選択・プレイヘッド・ズーム）に
     /// 依存するので、組み立ては `VideoTimelineView+Toolbar` が持ち、ここは並べるだけ。
     let rootItems: [TimelineToolItem]
+    /// いま選んでいる道具（顔 / 背景 / フィルター / 切り抜き / テキスト）。
+    /// 写真モードと同じ並び・同じ型（`PhotoTool`）。選択は `VideoTimelineView` が持つ。
+    @Binding var tool: PhotoTool
+    /// フィルターの対象クリップ（選択中、無ければプレイヘッド直下）。
+    let targetClipID: UUID?
+    /// テキストを足せるか／足す操作（シートは `VideoTimelineView` が持つ）。
+    let canAddText: Bool
+    let onAddText: () -> Void
+    /// 道具の段で先頭へ寄せる項目（クリップ・レイヤー選択時の操作群の先頭）。
+    var focusItemID: String?
     /// 色調補正の詳細（4 スライダー）シートの提示条件。
     ///
     /// **この View だけが持つローカル状態。** `speedSheetClipID` のように
@@ -38,27 +48,67 @@ struct EditorDockView: View {
     /// **既知のトレードオフ**: `TimelineEditSheetsModifier.isSheetPresented` の
     /// サムネイル抑止対象に入らない（このシートを開いている間もサムネイル生成が
     /// 止まらない）。安全性には無関係な UI 上の細かな非効率のみ。
-    @State private var showColorGradeDetail = false
+    @State var showColorGradeDetail = false
 
-    /// 段の高さ。**階層で変えないこと。**
+    /// 道具の段の高さ。**階層で変えないこと。**
     static let height: CGFloat = 52
+    /// 道具のオプションを出すパネルの高さ。道具を切り替えても変えない
+    /// （変えるとプレビューが伸び縮みする）。
+    static let panelHeight: CGFloat = 92
 
     var body: some View {
-        HStack(spacing: 6) {
-            if model.dockRoute.showsBackButton {
-                backButton
-                divider
-            }
-            content
-            if model.dockRoute.showsDoneButton {
-                divider
-                doneButton
+        Group {
+            if model.dockRoute == .root {
+                // 最上段: パネル 1 枚 ＋ 道具の段 1 本（写真モードと同じ構成）。
+                VStack(spacing: 0) {
+                    toolPanel
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Self.panelHeight)
+                    TimelineToolbarView(items: rootItems, focusItemID: focusItemID)
+                        .frame(height: Self.height)
+                }
+            } else {
+                // 降りた先（矩形・切り抜き・変形）は従来の 1 段。**全体の高さは最上段と同じ**
+                // にして、階層を出入りしてもプレビューが動かないようにする。
+                HStack(spacing: 6) {
+                    if model.dockRoute.showsBackButton {
+                        backButton
+                        divider
+                    }
+                    content
+                    if model.dockRoute.showsDoneButton {
+                        divider
+                        doneButton
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(height: Self.height)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.panelHeight + Self.height)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: Self.height)
         .animation(.easeOut(duration: 0.18), value: model.dockRoute)
         .sheet(isPresented: $showColorGradeDetail) { colorGradeDetailSheet }
+        .onAppear { syncActiveTab() }
+        .onChange(of: tool) { _ in syncActiveTab() }
+        .onChange(of: model.dockRoute) { _ in syncActiveTab() }
+        // 顔の一覧（サムネイル）に要る顔探し。**モザイクは掛けない**（掛けるのは
+        // サムネイルのタップか強度バーを上げたとき）。素材の読み込みが済むまで待つ。
+        .task {
+            for _ in 0..<40 {
+                await model.seedFacesIfNeeded()
+                if model.didSeedFaces { break }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+        }
+    }
+
+    /// 選んだ道具に、モザイクの対象（強度バー・写真上の顔ピック）を合わせる。
+    /// 最上段のときだけ。降りた先の段は自分で `activeTab` を決める。
+    private func syncActiveTab() {
+        guard model.dockRoute == .root else { return }
+        let next = tool.effectTab
+        if model.activeTab != next { model.activeTab = next }
     }
 
     // **この HStack に `accessibilityIdentifier` を付けないこと。**
@@ -75,10 +125,7 @@ struct EditorDockView: View {
     private var content: some View {
         switch model.dockRoute {
         case .root:
-            // 横スクロールは**保険として残す**。モックの 5 項目に収まらない
-            // 「前へ／後へ」（画面外のクリップと入れ替える唯一の手段）と
-            // ズーム（ピンチが使えないときの代替）を落とさないため。
-            TimelineToolbarView(items: rootItems)
+            EmptyView()   // 最上段は `body` が `toolPanel` ＋ 道具の段を直接組む
         case .mosaic:
             mosaicMenu
         case .face:
@@ -112,8 +159,8 @@ struct EditorDockView: View {
     /// ある（`EditorDockView.height` を階層で変えない契約のため。段そのものの doc 参照）。
     /// 対象は選択中のクリップ（`model.timelineSelection.clipID`）。選択が無ければ
     /// 全チップを非活性にする（押しても何も起きないボタンは出さない）。
-    private var colorGradeChips: some View {
-        let clipID = model.timelineSelection.clipID
+    var colorGradeChips: some View {
+        let clipID = targetClipID
         let currentGrade = clipID.flatMap { id in
             model.timeline.clips.first(where: { $0.id == id })?.colorGrade
         } ?? .identity
@@ -140,7 +187,7 @@ struct EditorDockView: View {
     /// 詳細シート（明るさ・コントラスト・彩度・暖かみの 4 スライダー）。
     @ViewBuilder
     private var colorGradeDetailSheet: some View {
-        if let clipID = model.timelineSelection.clipID,
+        if let clipID = targetClipID,
            let clip = model.timeline.clips.first(where: { $0.id == clipID }) {
             TimelineColorGradeSheet(
                 initialGrade: clip.colorGrade,
@@ -246,12 +293,15 @@ struct EditorDockView: View {
 
     // MARK: - 共通の部品
 
-    private var divider: some View {
+    var divider: some View {
         Divider().frame(height: 26)
     }
 
     private var backButton: some View {
-        Button { model.dockBack() } label: {
+        Button {
+            // 矩形の段は顔パネルから入るので、戻りは 1 回で最上段（旧「モザイク」メニューへ戻さない）。
+            if model.dockRoute == .rectangle { model.dockDone() } else { model.dockBack() }
+        } label: {
             Image(systemName: "chevron.left")
                 .font(.system(size: 15, weight: .semibold))
                 .frame(width: 32, height: 40)
@@ -277,9 +327,9 @@ struct EditorDockView: View {
         .accessibilityIdentifier("editor.dock.done")
     }
 
-    private func dockButton(title: String, systemImage: String, isActive: Bool,
-                            accessibilityLabel: String? = nil,
-                            action: @escaping () -> Void) -> some View {
+    func dockButton(title: String, systemImage: String, isActive: Bool,
+                    accessibilityLabel: String? = nil,
+                    action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: systemImage)
@@ -301,5 +351,108 @@ struct EditorDockView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel ?? title)
+    }
+}
+
+// MARK: - 道具のパネル（最上段）
+//
+// 選んだ道具のオプションは、道具の段の**真上のパネル 1 枚**にだけ出す（写真モードと同じ）。
+// 説明文は置かない。モザイクの強度は %（0% = かけない）。
+
+extension EditorDockView {
+    @ViewBuilder
+    var toolPanel: some View {
+        switch tool {
+        case .face: facePanel
+        case .background: backgroundPanel
+        case .colorGrade: filterPanel
+        case .crop: cropPanel
+        case .text: textPanel
+        }
+    }
+
+    /// 顔: サムネイル（タップですぐモザイク）＋矩形の入口＋強度バー。
+    private var facePanel: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                // 矩形は顔と並ぶ入口をここに 1 つだけ置く（押すと矩形の段へ降りる）。
+                dockButton(title: "矩形", systemImage: "rectangle.dashed",
+                           isActive: model.objectMosaicOn && !model.draftObjectMasks.isEmpty) {
+                    model.enterDock(.mosaic)
+                    model.enterDock(.rectangle)
+                }
+                FaceSelectorView(model: model, compact: true, showsRectangleTool: false)
+            }
+            .padding(.horizontal, 10)
+            StrengthBar(percent: model.faceStrengthPercent,
+                        onChange: { model.setStrengthPercent($0, for: .face) },
+                        onCommit: { model.commitStrength() })
+        }
+    }
+
+    /// 背景: なし / モザイク ＋ 強度バー。
+    private var backgroundPanel: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                backgroundChoice("なし", isOn: false)
+                backgroundChoice("モザイク", isOn: true)
+            }
+            StrengthBar(percent: model.backgroundStrengthPercent,
+                        onChange: { model.setStrengthPercent($0, for: .background) },
+                        onCommit: { model.commitStrength() })
+                .disabled(!model.backgroundMosaicOn)
+                .opacity(model.backgroundMosaicOn ? 1 : 0.4)
+        }
+    }
+
+    private func backgroundChoice(_ title: String, isOn: Bool) -> some View {
+        let selected = model.backgroundMosaicOn == isOn
+        return Button { model.setBackgroundMosaic(on: isOn) } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(selected ? Color.white : AppTheme.ink)
+                .padding(.horizontal, 22)
+                .frame(height: 36)
+                .background(Capsule().fill(selected ? AppTheme.accent : AppTheme.surface))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(isOn ? "editor.videoBackground.mosaic" : "editor.videoBackground.off")
+    }
+
+    /// フィルター: プリセットのチップ列（＋詳細）。対象は選択中のクリップ、無ければプレイヘッド直下。
+    private var filterPanel: some View {
+        colorGradeChips.padding(.horizontal, 10)
+    }
+
+    /// 切り抜き: 押すと切り抜きの段（確定・取消つき）へ降りる。
+    private var cropPanel: some View {
+        panelButton(title: "切り抜く", systemImage: "crop",
+                    isEnabled: !model.timeline.clips.isEmpty, id: "editor.videoCrop.begin") {
+            model.enterDock(.crop)
+        }
+    }
+
+    /// テキスト: 押すとプレイヘッドの位置にテキストを足す。
+    private var textPanel: some View {
+        panelButton(title: "テキストを追加", systemImage: "textformat",
+                    isEnabled: canAddText, id: "editor.videoText.add", action: onAddText)
+    }
+
+    private func panelButton(
+        title: String, systemImage: String, isEnabled: Bool, id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 22)
+                .frame(height: 40)
+                .background(Capsule().fill(AppTheme.accent))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityIdentifier(id)
     }
 }

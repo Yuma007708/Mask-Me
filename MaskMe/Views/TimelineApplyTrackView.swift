@@ -86,7 +86,7 @@ enum TimelineMetrics {
     ///
     /// **どちらが出ていても同じ高さにする。** 効果タブを開いた瞬間に段が生えると
     /// プレビューが縮む（旧 UI がまさにそれで 46% → 30% まで潰れていた）。
-    static let toolbarHeight: CGFloat = 40
+    static let toolbarHeight: CGFloat = 52
     static let cornerRadius: CGFloat = 4
     /// HIG の最小タップ目標。端ハンドルの**当たり判定だけ**をこの一辺へ広げる。
     static let minimumTapTarget: CGFloat = 44

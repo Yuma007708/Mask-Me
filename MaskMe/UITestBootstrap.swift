@@ -46,6 +46,12 @@ enum UITestBootstrap {
 
     /// 種の動画の URL。無ければ作る。**生成は主スレッドの外で行う。**
     static func seedVideoURL() async -> URL? {
+        // `-uiTestSeedVideoPath <ファイル>` が付いていればその動画を使う（顔入り動画での目視確認用）。
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-uiTestSeedVideoPath"), index + 1 < arguments.count,
+           FileManager.default.fileExists(atPath: arguments[index + 1]) {
+            return URL(fileURLWithPath: arguments[index + 1])
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-seed.mov")
         if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,
            size > 0 {

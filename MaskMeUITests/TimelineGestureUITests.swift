@@ -308,52 +308,46 @@ final class TimelineGestureUITests: XCTestCase {
                           "つまみを回したのに矩形の向きが変わらない")
     }
 
-    // MARK: - ドックの段（勝手に閉じないこと）
+    // MARK: - ドックの道具（勝手に切り替わらないこと）
 
-    /// **タイムラインを払っても段は閉じない。** 旧 UI は下段そのものが文脈で
-    /// 差し替わっていたため、粗さを調整しながら再生位置を確かめる操作で段が消えた。
+    /// **タイムラインを払っても、選んだ道具のパネルは変わらない。**
     func test_swipe_doesNotCloseDockRoute() {
         openFaceTab()
-        XCTAssertTrue(dockBack.exists, "前提: 顔の段に降りていること（戻るが出ている）")
         swipeLeft(on: Track.clipBand)
-        XCTAssertTrue(dockBack.exists, "タイムラインを払ったら段が閉じた")
-        XCTAssertTrue(app.buttons["editor.dock.done"].exists, "完了まで消えている")
+        XCTAssertTrue(strengthBar.exists, "タイムラインを払ったら顔のパネルが消えた")
     }
 
-    /// **再生しても段は閉じない。**
+    /// **再生しても道具は変わらない。**
     func test_playback_doesNotCloseDockRoute() {
         openFaceTab()
         app.buttons["再生"].tap()
         Thread.sleep(forTimeInterval: 1.0)
-        XCTAssertTrue(dockBack.exists, "再生したら段が閉じた")
+        XCTAssertTrue(strengthBar.exists, "再生したら顔のパネルが消えた")
         app.buttons["一時停止"].tap()
     }
 
-    /// **クリップを選んでも段は閉じない。**（旧 UI で最も頻繁に段が飛んだ操作）
+    /// **クリップを選んでも道具は変わらない。**（旧 UI で最も頻繁に段が飛んだ操作）
     func test_selectingClip_doesNotCloseDockRoute() {
         openFaceTab()
         app.otherElements[Track.clipBand].tap()
-        XCTAssertTrue(dockBack.exists, "クリップを選んだら段が閉じた")
+        XCTAssertTrue(strengthBar.exists, "クリップを選んだら顔のパネルが消えた")
     }
 
-    /// 「完了」はどの深さからでも 1 回で最上段へ戻す（`‹` の連打を要求しない）。
+    /// 矩形の段の「完了」は 1 回で最上段（顔のパネル）へ戻す。
     func test_done_returnsToRootInOneTap() {
-        openFaceTab()
+        openRectangleRoute()
         app.buttons["editor.dock.done"].tap()
         XCTAssertTrue(dockBack.waitForNonExistence(timeout: 5),
                       "完了を押しても最上段へ戻らない（戻るボタンが残っている）")
-        XCTAssertTrue(app.buttons["モザイク"].exists, "最上段の道具が出ていない")
+        XCTAssertTrue(strengthBar.waitForExistence(timeout: 5), "最上段の顔のパネルが出ていない")
     }
 
-    /// 戻る `‹` は 1 段ずつ上がる（顔 → モザイク → 最上段）。
+    /// 矩形の段の戻る `‹` は 1 回で最上段へ戻る（旧「モザイク」メニューへは戻さない）。
     func test_back_climbsOneLevelAtATime() {
-        openFaceTab()
+        openRectangleRoute()
         dockBack.tap()
-        XCTAssertTrue(app.buttons["背景"].waitForExistence(timeout: 5),
-                      "顔から戻った先がモザイクの段になっていない")
-        dockBack.tap()
-        XCTAssertTrue(app.buttons["モザイク"].waitForExistence(timeout: 5),
-                      "モザイクから戻った先が最上段になっていない")
+        XCTAssertTrue(strengthBar.waitForExistence(timeout: 5),
+                      "矩形から戻った先が最上段（顔のパネル）になっていない")
     }
 
     /// **要素の型を決め打ちしないで探す。** 枠は `otherElements`、つまみは `Image`
@@ -365,13 +359,14 @@ final class TimelineGestureUITests: XCTestCase {
 
     private var dockBack: XCUIElement { app.buttons["editor.dock.back"] }
 
-    /// ドックで「モザイク」→「顔」へ降りる。
+    /// 「顔」の道具を選ぶ（開いた時点で選択済み）。
     private func openFaceTab() {
         openMosaicMenu()
-        let face = app.buttons["顔"]
-        XCTAssertTrue(face.waitForExistence(timeout: 10), "ドックに「顔」が無い")
-        face.tap()
+        XCTAssertTrue(app.sliders["editor.strengthBar"].waitForExistence(timeout: 10),
+                      "顔のパネルに強度バーが無い")
     }
+
+    private var strengthBar: XCUIElement { app.sliders["editor.strengthBar"] }
 
     /// ドックで「モザイク」→「矩形」へ降りる。
     private func openRectangleRoute() {
@@ -381,10 +376,11 @@ final class TimelineGestureUITests: XCTestCase {
         rect.tap()
     }
 
+    /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let mosaic = app.buttons["モザイク"]
-        XCTAssertTrue(mosaic.waitForExistence(timeout: 15), "ドックに「モザイク」が無い")
-        mosaic.tap()
+        let face = app.buttons["顔"]
+        XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
+        face.tap()
     }
 
     /// プレビュー中央を斜めに払う（矩形を描く操作）。
@@ -457,4 +453,5 @@ final class TimelineGestureUITests: XCTestCase {
     private func point(x: CGFloat, y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
+
 }

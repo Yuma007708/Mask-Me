@@ -156,12 +156,10 @@ final class TimelineSpanDragUITests: XCTestCase {
 
     /// エフェクトを掛けて区間を出し、最初の 1 本を選ぶ（選ばないとつまみが出ない）。
     private func selectFirstSpan() {
-        let mosaic = app.buttons["モザイク"]
-        XCTAssertTrue(mosaic.waitForExistence(timeout: 15), "ドックに「モザイク」が無い")
-        mosaic.tap()
-        let face = app.buttons["顔"]
-        XCTAssertTrue(face.waitForExistence(timeout: 10), "ドックに「顔」が無い")
-        face.tap()
+        // 「顔」は選択済みで開く。強度バーを上げるとモザイクが掛かって区間の帯が出る。
+        let bar = app.sliders["editor.strengthBar"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 15), "顔のパネルに強度バーが無い")
+        bar.adjust(toNormalizedSliderPosition: 0.5)
 
         XCTAssertTrue(app.descendants(matching: .any)
             .matching(identifier: "timeline.applySpan").firstMatch
