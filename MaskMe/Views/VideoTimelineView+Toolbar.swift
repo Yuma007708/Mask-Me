@@ -45,6 +45,13 @@ extension VideoTimelineView {
         toolSelectorItems + commonItems + selectionGroupItems + zoomItems
     }
 
+    /// 道具の段（常に 5 つの道具 ＋ 音楽・比率・追加 ＋ ズーム）。**選択の操作群は含めない**——
+    /// 操作群は別の細い帯（`VideoTimelineView.selectionBar`）へ出す。同じ段に並べると、選んだ瞬間に
+    /// 道具が画面の外へ押し出されて「選ぶとモザイクがかけられない」になる（実機で踏んだ）。
+    var toolRowItems: [TimelineToolItem] {
+        toolSelectorItems + commonItems + zoomItems
+    }
+
     /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**で、
     /// 選択状態に関わらず先頭に固定する（選んだ道具のオプションは真上のパネルに出る）。
     private var toolSelectorItems: [TimelineToolItem] {
@@ -71,9 +78,18 @@ extension VideoTimelineView {
     /// 「フィルター」は道具側にあるので重ねない。
     var selectionGroupItems: [TimelineToolItem] {
         guard selectedClip != nil || selectedLayer != nil else { return [] }
-        let items = selectionToolItems.filter { $0.title != "フィルター" }
-        guard let first = items.first else { return [] }
-        return [first.withSeparatorBefore()] + items.dropFirst()
+        let items = [deselectItem] + selectionToolItems.filter { $0.title != "フィルター" }
+        return [items[0].withSeparatorBefore()] + items.dropFirst()
+    }
+
+    /// 選択を外す。**操作群の先頭に置く**（クリップが帯の全幅を占めると、空白タップでは外せない。
+    /// 選んだままではクリップ全体が選択対象になり、「何も選んでいない」状態へ戻る手段が無かった）。
+    /// 同じクリップをもう一度タップしても外れる（`TimelineClipBandView`）。
+    private var deselectItem: TimelineToolItem {
+        TimelineToolItem(title: "選択解除", systemImage: "xmark.circle",
+                         isEnabled: true, role: .neutral) {
+            model.timelineSelection = TimelineSelection()
+        }
     }
 
     /// 選択状態で入れ替わる部分（ズームを除く）。

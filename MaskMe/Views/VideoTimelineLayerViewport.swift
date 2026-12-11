@@ -48,7 +48,7 @@ extension VideoTimelineView {
                 layerRow(kind)
             }
         }
-        .offset(y: -layerScrollOffset)
+        .modifier(LayerScrollOffsetModifier(state: layerScroll))
         .frame(width: contentWidth, height: TimelineMetrics.layerViewportHeight,
                alignment: .top)
         .clipped()
@@ -158,14 +158,14 @@ extension VideoTimelineView {
     /// ときだけこの関数へ中継してもらうことで、段送りの見え方を 1 箇所（この関数と
     /// `TimelineLayerScrollMath`）に保ったまま、モザイク段の上でも縦送りを効かせる。
     func updateLayerScroll(translationHeight: CGFloat) {
-        layerScrollOffset = TimelineLayerScrollMath.clampedOffset(
-            layerScrollDragBase - Double(translationHeight),
+        layerScroll.offset = TimelineLayerScrollMath.clampedOffset(
+            layerScroll.dragBase - Double(translationHeight),
             viewport: layerViewportMetrics)
     }
 
     /// 段の縦送りドラッグの確定（次のドラッグの基準点を更新するだけ）。
     func endLayerScrollDrag() {
-        layerScrollDragBase = layerScrollOffset
+        layerScroll.dragBase = layerScroll.offset
     }
 
     var layerViewportMetrics: TimelineLayerViewport {
@@ -256,5 +256,37 @@ extension VideoTimelineView {
                                                   mapping: model.mapping,
                                                   photoSourceIDs: model.timeline.photoSourceIDs)
         rangeSelection.wrappedValue = spans.first { time >= $0.start && time < $0.end }?.rangeID
+    }
+}
+
+/// レイヤー段の縦スクロール量。**購読する側だけが再描画される**ように参照型で持つ
+/// （`VideoTimelineView.layerScroll` の doc）。
+final class LayerScrollState: ObservableObject {
+    @Published var offset: Double = 0
+    /// 縦ドラッグ開始時の `offset`（1 回のドラッグ中の基準）。描画に関係しないので購読させない。
+    var dragBase: Double = 0
+}
+
+/// 段の中身を縦スクロール量だけずらす。ここだけがスクロール量を購読する。
+struct LayerScrollOffsetModifier: ViewModifier {
+    @ObservedObject var state: LayerScrollState
+
+    func body(content: Content) -> some View {
+        content.offset(y: -state.offset)
+    }
+}
+
+/// アイコン列。スクロール量の購読をこの小さな View に閉じ込める。
+struct LayerRailHost: View {
+    let kinds: [TimelineLayerRowKind]
+    @ObservedObject var scrollState: LayerScrollState
+    let visibleHeight: CGFloat
+    let selectedKind: TimelineLayerRowKind?
+    let onSelect: (TimelineLayerRowKind) -> Void
+
+    var body: some View {
+        TimelineLayerRailView(kinds: kinds, scrollOffset: scrollState.offset,
+                              visibleHeight: visibleHeight, selectedKind: selectedKind,
+                              onSelect: onSelect)
     }
 }

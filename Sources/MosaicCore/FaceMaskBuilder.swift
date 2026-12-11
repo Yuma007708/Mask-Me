@@ -43,6 +43,7 @@ public struct FaceMaskBuilder: Sendable {
                             in size: CGSize,
                             dilationOverride: CGFloat? = nil) -> [RegionPath] {
         let effectiveDilation = dilationOverride ?? dilation
+        let profileBoost = Self.profileDilationBoost(for: landmarks)
         // Face first so eyes/lips overwrite it with their higher mask values.
         let order: [FaceRegion] = [.faceOval, .leftEye, .rightEye, .lips]
         return order.filter(enabledRegions.contains).compactMap { region in
@@ -50,12 +51,23 @@ public struct FaceMaskBuilder: Sendable {
             guard points.count >= 3 else { return nil }
             // Dilate relative to the region's own size so the margin scales with
             // how large the face appears, hugging it without spilling background.
-            let inset = effectiveDilation * Self.span(of: points)
+            // 横向きの顔は輪郭の点が内側へ寄って、鼻先・あご・額が外れる（実機で指摘）。
+            // 向きが大きいほど顔の輪郭だけを多めに膨らませる（過剰に覆う側へ倒す）。
+            let boost = region == .faceOval ? profileBoost : 1
+            let inset = effectiveDilation * boost * Self.span(of: points)
             guard let path = Self.convexHullPath(through: points, expandedBy: inset) else {
                 return nil
             }
             return RegionPath(path: path, value: region.maskValue)
         }
+    }
+
+    /// 横向きの顔の輪郭を膨らませる倍率（正面は 1、約 45° 以上で最大）。
+    /// 向きは 478 点から概算する（`ProfileMeshSelector.yawDegrees`）。点が足りなければ 1。
+    static func profileDilationBoost(for landmarks: FaceLandmarkSet) -> CGFloat {
+        guard let yaw = ProfileMeshSelector.yawDegrees(landmarks) else { return 1 }
+        let ratio = min(max((CGFloat(yaw) - 15) / 30, 0), 1)
+        return 1 + 3 * ratio
     }
 
     /// The larger side of `points`' axis-aligned bounding box.

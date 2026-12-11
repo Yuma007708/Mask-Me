@@ -437,7 +437,7 @@ final class DiagProfileMissTests: XCTestCase {
             throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO / _OUT が未設定、または face_landmarker.task が無い")
         }
         defer { ProfileMeshFeature.isEnabled = false }
-        let times: [Double] = [2.2, 2.4, 2.5, 2.7, 3.2, 4.0]
+        let times: [Double] = (20...30).map { Double($0) / 10 }
         for flag in [false, true] {
             ProfileMeshFeature.isEnabled = flag
             let asset = AVURLAsset(url: URL(fileURLWithPath: video))

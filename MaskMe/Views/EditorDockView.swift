@@ -129,10 +129,15 @@ struct EditorDockView: View {
         case .mosaic:
             mosaicMenu
         case .face:
-            effectToggle(.face)
-            // 矩形の入口はここに出さない（`.rectangle` の段が持つ）。
-            FaceSelectorView(model: model, compact: true, showsRectangleTool: false)
-            blockSizeSlider
+            // 粗さバーは顔サムネ列の**真下**（横並びだと幅が足りず操作しづらい）。
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    effectToggle(.face)
+                    // 矩形の入口はここに出さない（`.rectangle` の段が持つ）。
+                    FaceSelectorView(model: model, compact: true, showsRectangleTool: false)
+                }
+                blockSizeSlider
+            }
         case .background:
             effectToggle(.background)
             blockSizeSlider
@@ -142,9 +147,11 @@ struct EditorDockView: View {
             rectangleToolToggle
             // 置いた矩形のチップ（✕ で削除）。**これが無いと置いた矩形を取り消せない。**
             // 顔チップはこの段の関心ではないので落とす。
-            FaceSelectorView(model: model, compact: true,
-                             showsRectangleTool: false, showsFaces: false)
-            blockSizeSlider
+            VStack(spacing: 6) {
+                FaceSelectorView(model: model, compact: true,
+                                 showsRectangleTool: false, showsFaces: false)
+                blockSizeSlider
+            }
         case .colorGrade:
             colorGradeChips
         case .transform:

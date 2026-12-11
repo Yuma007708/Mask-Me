@@ -21,6 +21,11 @@ struct FacePickOverlay: View {
     /// `EditorView+Preview.swift` の 1 箇所だけにする（`.swiftlint.yml` の
     /// `preview_geometry_single_construction` が番をしている）。
     let geometry: PreviewImageGeometry
+    /// 顔の枠を画面に出すか（`FaceFrameToggleButton` で切り替え。既定は OFF・端末に保存）。
+    /// 枠は「検出・選択の目安」であって、モザイクが覆う範囲そのものではない（誤解の元だった）。
+    /// OFF の間は当たり判定も止める——見えない枠が反応する状態を作らない
+    /// （顔の選択はサムネイルからできる）。
+    @AppStorage(FaceFrameDisplay.defaultsKey) private var showsFrames = false
 
     var body: some View {
         ZStack {
@@ -29,8 +34,8 @@ struct FacePickOverlay: View {
             }
         }
         .frame(width: geometry.containerSize.width, height: geometry.containerSize.height)
-        .allowsHitTesting(isActive)
-        .opacity(isActive ? 1 : 0)
+        .allowsHitTesting(isActive && showsFrames)
+        .opacity(isActive && showsFrames ? 1 : 0)
     }
 
     /// 顔の段に居て、かつ矩形を置いている最中ではないこと。
@@ -74,5 +79,29 @@ struct FacePickOverlay: View {
             .accessibilityIdentifier("editor.facePick")
             .accessibilityLabel(face.isSelected ? "この人を隠すのをやめる" : "この人を隠す")
             .accessibilityAddTraits(face.isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// 顔の枠の表示設定（動画・写真で共通。保存先は UserDefaults）。
+enum FaceFrameDisplay {
+    static let defaultsKey = "editor.showFaceFrames"
+}
+
+/// プレビュー右上に置く、顔の枠の ON/OFF 切替。
+struct FaceFrameToggleButton: View {
+    @AppStorage(FaceFrameDisplay.defaultsKey) private var showsFrames = false
+
+    var body: some View {
+        Button {
+            showsFrames.toggle()
+        } label: {
+            Image(systemName: showsFrames ? "viewfinder.circle.fill" : "viewfinder.circle")
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .accessibilityIdentifier("editor.faceFrameToggle")
+        .accessibilityLabel(showsFrames ? "顔の枠を隠す" : "顔の枠を表示")
     }
 }

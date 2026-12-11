@@ -81,9 +81,11 @@ struct VideoTimelineView: View {
     @State var trimPreviewRelay = TimelineTrimPreviewRelay()
     /// レイヤー段の縦スクロール量（px）。**時間軸とは無関係**
     /// （`TimelineLayerScrollMath` の doc 参照）。
-    @State var layerScrollOffset: Double = 0
-    /// 縦ドラッグ開始時の `layerScrollOffset`（1 回のドラッグ中の基準）。
-    @State var layerScrollDragBase: Double = 0
+    ///
+    /// **`@State` の Double ではなく、購読しない参照型で持つ。** 値を `@State` にすると、ドラッグの
+    /// 1 イベントごとに（動画の画面全体を組む）この View の body が丸ごと評価し直され、
+    /// 縦スクロールがカクついた。値を読む 2 か所（段の中身・アイコン列）だけが購読する。
+    @State var layerScroll = LayerScrollState()
 
     /// 1 回の要求で投入するサムネイル枚数の上限（メモリと生成時間の歯止め）。
     ///
@@ -225,12 +227,27 @@ struct VideoTimelineView: View {
     /// ここ（編集の道具）と画面最下部（モザイクの階層）に段が割れており、
     /// 戻る `‹` は下の段にしか無かったため現在地が読めなかった。
     private var bottomBar: some View {
-        EditorDockView(model: model, rootItems: toolItems, tool: $videoTool,
+        EditorDockView(model: model, rootItems: toolRowItems, tool: $videoTool,
                        targetClipID: selectedClipID ?? playheadClipID,
                        canAddText: canAddTimedItem,
                        onAddText: { showTextInputSheet = true },
-                       focusItemID: selectionGroupItems.first?.title)
+                       focusItemID: nil)
+            // 選んだクリップ・レイヤーの操作群（選択解除・分割…）。段の**上**へ重ねるので、
+            // 選択でレイアウトが伸び縮みせず（プレビューが動かない）、道具の段も押し出されない。
+            .overlay(alignment: .top) {
+                if !selectionGroupItems.isEmpty {
+                    TimelineToolbarView(items: selectionGroupItems, focusItemID: nil)
+                        .frame(height: Self.selectionBarHeight)
+                        .background(.regularMaterial)
+                        .offset(y: -Self.selectionBarHeight)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.15), value: selectionGroupItems.isEmpty)
     }
+
+    /// 選択の操作群の帯の高さ（ツールバー 1 段ぶん）。
+    private static let selectionBarHeight: CGFloat = TimelineMetrics.toolbarHeight
 
     // MARK: - トラック
 
@@ -256,9 +273,9 @@ struct VideoTimelineView: View {
         // レイヤー段のアイコン列も**スクロールしない層**（`TimelineLayerRailView` の doc）。
         // 一番下＝レイヤー領域なので `bottomLeading` で段と行が揃う。
         .overlay(alignment: .bottomLeading) {
-            TimelineLayerRailView(
+            LayerRailHost(
                 kinds: TimelineLayerRowKind.allCases,
-                scrollOffset: layerScrollOffset,
+                scrollState: layerScroll,
                 visibleHeight: TimelineMetrics.layerViewportHeight,
                 selectedKind: nil,
                 onSelect: { kind in

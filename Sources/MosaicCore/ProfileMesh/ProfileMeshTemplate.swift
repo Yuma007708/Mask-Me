@@ -21,7 +21,11 @@ public struct ProfileMeshFrame {
 /// 当てはめた点（画像 px）から、描画できる `ProfileMeshFrame` を組み立てる。
 public struct ProfileMeshTemplate {
     /// メッシュを顔の中心から広げる倍率（68 点は輪郭の少し内側なので、縁の肌を取りこぼさない）。
-    public static let growFactor: Float = 1.07
+    /// 横顔は鼻先・あご・額が外れて見えるという実機の指摘を受け、過剰に覆う側へ広げた（1.07 → 1.2）。
+    public static let growFactor: Float = 1.2
+    /// 真横に近いと 68 点の横幅がほぼ 0 になる。**顔の高さに対するこの比まで横へ広げる**
+    /// （鼻先〜耳の厚みの目安）。広げすぎは過剰モザイクで済むが、足りないと素通しになる。
+    public static let minWidthToHeight: Float = 0.6
 
     public let canonicalUV: [SIMD2<Float>]
     public let canonicalTriangles: [UInt16]
@@ -29,6 +33,18 @@ public struct ProfileMeshTemplate {
     public init(basis: TDDFABasis) {
         canonicalUV = basis.canonicalUV()
         canonicalTriangles = ProfileMeshGeometry.delaunay(canonicalUV)
+    }
+
+    /// 顔の横幅が高さに比べて細すぎるとき、中心から横方向だけ広げる（真横で 68 点が潰れる対策）。
+    static func widenedIfThin(_ points: [SIMD2<Float>]) -> [SIMD2<Float>] {
+        let face = points.prefix(TDDFABasis.landmarkCount)
+        guard let minX = face.map(\.x).min(), let maxX = face.map(\.x).max(),
+              let minY = face.map(\.y).min(), let maxY = face.map(\.y).max() else { return points }
+        let width = maxX - minX, height = maxY - minY
+        guard height > 0, width > 0, width < height * minWidthToHeight else { return points }
+        let factor = height * minWidthToHeight / width
+        let centerX = (minX + maxX) / 2
+        return points.map { SIMD2(centerX + ($0.x - centerX) * factor, $0.y) }
     }
 
     /// - Parameters:
@@ -40,7 +56,8 @@ public struct ProfileMeshTemplate {
     ) -> ProfileMeshFrame? {
         guard points.count == canonicalUV.count, imageSize.x > 0, imageSize.y > 0 else { return nil }
         let xy = points.map { SIMD2($0.x, $0.y) }
-        let posed = ProfileMeshGeometry.scaled(xy, by: Self.growFactor, centerPointCount: TDDFABasis.landmarkCount)
+        let grown = ProfileMeshGeometry.scaled(xy, by: Self.growFactor, centerPointCount: TDDFABasis.landmarkCount)
+        let posed = Self.widenedIfThin(grown)
         let visible = ProfileMeshGeometry.visibleTriangles(
             triangles: canonicalTriangles, canonical: canonicalUV, posed: posed)
         guard !visible.isEmpty else { return nil }

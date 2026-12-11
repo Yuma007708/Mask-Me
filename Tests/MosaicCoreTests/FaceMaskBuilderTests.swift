@@ -54,6 +54,30 @@ final class FaceMaskBuilderTests: XCTestCase {
         return FaceLandmarkSet(points: points, confidence: confidence)
     }
 
+    /// 鼻先を片側の縁へ寄せて「横向き」にした顔（`yawDegrees` が大きく出る）。
+    private func makeProfileLandmarks() -> FaceLandmarkSet {
+        var set = makeLandmarks()
+        var points = set.points
+        points[1] = FaceLandmark(x: 0.2, y: 0.5)     // 鼻先を左へ
+        points[234] = FaceLandmark(x: 0.15, y: 0.5)  // 左の縁（鼻のすぐ近く）
+        points[454] = FaceLandmark(x: 0.9, y: 0.5)   // 右の縁（遠い）
+        set = FaceLandmarkSet(points: points, confidence: 0.9)
+        return set
+    }
+
+    /// 横向きの顔は輪郭を多めに膨らませる（正面は従来どおり）。
+    func testProfileFaceIsDilatedMoreThanFrontal() {
+        let builder = FaceMaskBuilder()
+        let frontal = builder.boundingBox(for: makeLandmarks(), in: imageSize)
+        let profile = makeProfileLandmarks()
+        XCTAssertGreaterThan(ProfileMeshSelector.yawDegrees(profile) ?? 0, 45)
+        XCTAssertEqual(FaceMaskBuilder.profileDilationBoost(for: makeLandmarks()), 1)
+        XCTAssertEqual(FaceMaskBuilder.profileDilationBoost(for: profile), 4, accuracy: 0.001)
+        // 同じ輪郭でも、横向き判定のほうが覆う範囲が広い。
+        let boosted = builder.boundingBox(for: profile, in: imageSize)
+        XCTAssertGreaterThan(boosted.width, frontal.width)
+    }
+
     func testBuildsOnePathPerRegion() {
         let builder = FaceMaskBuilder(dilation: 0)
         let paths = builder.regionPaths(for: makeLandmarks(), in: imageSize)
