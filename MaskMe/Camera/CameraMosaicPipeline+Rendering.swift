@@ -38,6 +38,7 @@ extension CameraMosaicPipeline {
         }
         renderer.render(input: inputTexture, into: outputTexture,
                         landmarkSets: faces, faceOptions: options, waitForCompletion: true)
+        renderer.renderProfileMeshes(on: outputTexture, meshes: frameProfileMeshes, waitForCompletion: true)
         recorder.appendVideo(outBuffer, at: pts)
         publishPreview(from: outBuffer)
         if let photoCompletion {
@@ -59,6 +60,7 @@ extension CameraMosaicPipeline {
         guard let inputTexture = MetalTextureUtilities.texture(from: pixelBuffer, cache: cache),
               let result = renderer.renderToNewTexture(
                   input: inputTexture, landmarkSets: faces, faceOptions: options),
+              Self.overlayProfile(frameProfileMeshes, on: result.texture, renderer: renderer),
               let cg = MetalTextureUtilities.cgImage(from: result.texture) else {
             completion(nil)
             return
@@ -76,8 +78,16 @@ extension CameraMosaicPipeline {
                   from: cg, device: renderer.device),
               let result = renderer.renderToNewTexture(
                   input: inputTexture, landmarkSets: faces, faceOptions: options),
+              Self.overlayProfile(frameProfileMeshes, on: result.texture, renderer: renderer),
               let outCG = MetalTextureUtilities.cgImage(from: result.texture) else { return }
         onPreviewImage?(UIImage(cgImage: outCG))
+    }
+
+    /// 横顔メッシュを顔モザイクの直後に重ねる（空なら何もしない）。ガードの条件式に置けるよう常に true を返す。
+    static func overlayProfile(_ meshes: [ProfileMeshFrame], on texture: MTLTexture,
+                               renderer: MosaicRenderer) -> Bool {
+        renderer.renderProfileMeshes(on: texture, meshes: meshes, waitForCompletion: true)
+        return true
     }
 
     private func publishPreview(from pixelBuffer: CVPixelBuffer) {

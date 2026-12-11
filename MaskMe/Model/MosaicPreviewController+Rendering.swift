@@ -133,6 +133,7 @@ extension MosaicPreviewController {
             additionalPaths: additionalPaths
         ) else { return false }
 
+        applyProfileMeshes(to: result.texture, model: model, at: timeSec, mosaicActive: mosaicActive)
         let mosaicedTexture = backgroundMosaicApplied(to: result.texture, pixelBuffer: pixelBuffer,
                                                        model: model, mosaicActive: mosaicActive)
 
@@ -235,6 +236,14 @@ extension MosaicPreviewController {
     /// 並ぶうえ、スライドでは全点が高速に移動するため、時系列平滑をかけると位置が
     /// 遅れてモザイクがずれる。重なりを抜けた最初のフレームで状態を捨ててから
     /// 通常運転に戻す。
+    /// 横顔の 3D メッシュ（478 点が外れた顔だけ）を顔モザイクの直後に重ねる（背景モザイクの前）。
+    /// `texture` は新しいテクスチャなので、その場で重ねてよい。適用区間外では掛けない。
+    private func applyProfileMeshes(to texture: MTLTexture, model: MosaicEditorModel,
+                                    at timeSec: Double, mosaicActive: Bool) {
+        guard mosaicActive else { return }
+        renderer.renderProfileMeshes(on: texture, meshes: model.profileMeshesForRendering(at: timeSec))
+    }
+
     private func landmarksForRendering(at timeSec: Double,
                                        model: MosaicEditorModel) -> [FaceLandmarkSet] {
         let inTransition = model.mapping.sourceLocations(at: timeSec).count >= 2

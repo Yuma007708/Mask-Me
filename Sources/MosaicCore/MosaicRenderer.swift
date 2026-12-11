@@ -38,7 +38,7 @@ public final class MosaicRenderer: NSObject {
     var maskBuilder: FaceMaskBuilder
     /// Mesh-mapped 3D mosaic renderer; used when a full face mesh is available,
     /// otherwise the contour-mask compute path is the fallback.
-    private let meshRenderer: FaceMeshMosaicRenderer?
+    let meshRenderer: FaceMeshMosaicRenderer?
     /// テキストのビットマップ合成カーネル（E3-2）。ライブラリにカーネルが無い
     /// 環境（未更新の `.metallib` 等）では nil のままフェイルソフトし、
     /// `renderText` は入力をそのままコピーして返す。

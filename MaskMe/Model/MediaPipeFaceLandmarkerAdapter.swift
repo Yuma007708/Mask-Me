@@ -1588,5 +1588,65 @@ public final class MediaPipeFaceLandmarkerAdapter: FaceLandmarking {
     }
 }
 // swiftlint:enable type_body_length
+
+// MARK: - 横顔用 3D メッシュの補助（候補枠・肌セグメンテーション）
+
+/// 肌セグメンテーション（MediaPipe selfie multiclass、6 クラスのうち 3 = 顔の肌）の共有インスタンス。
+/// モデルはライセンス確認が済むまでアプリに同梱しない（`ProfileMeshResources`）。無ければ `nil`。
+private enum ProfileSkinSegmenter {
+    static let faceSkinClass: UInt8 = 3
+    static let lock = NSLock()
+    static let shared: ImageSegmenter? = {
+        guard let url = ProfileMeshResources.skinModelURL,
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        var options = ImageSegmenterOptions()
+        options.baseOptions.modelAssetPath = url.path
+        options.runningMode = .image
+        options.shouldOutputCategoryMask = true
+        options.shouldOutputConfidenceMasks = false
+        return try? ImageSegmenter(options: options)
+    }()
+}
+
+extension MediaPipeFaceLandmarkerAdapter {
+    public func profileCandidateBoxes(in image: UIImage, excluding faces: [FaceLandmarkSet]) -> [CGRect] {
+        guard let bboxDetector else { return [] }
+        let known = faces.map { $0.boundingBox }
+        return bboxDetector.detectFaceBoundingBoxes(in: image)
+            .filter { RawFaceBoxGate.accepts($0, imageSize: image.size) }
+            .filter { box in !known.contains { profileIoU($0, box) > 0.3 } }
+    }
+
+    public func profileSkinMask(in image: UIImage, around box: CGRect) -> ProfileSkinMask? {
+        guard let segmenter = ProfileSkinSegmenter.shared, let cg = image.cgImage else { return nil }
+        let (w, h) = (CGFloat(cg.width), CGFloat(cg.height))
+        // 顔の枠の 2.4 倍の正方形（画像の内側に収める）を切り出して分割する。
+        let side = min(max(box.width * w, box.height * h) * 2.4, min(w, h))
+        let cx = box.midX * w, cy = box.midY * h
+        let x0 = min(max(cx - side / 2, 0), w - side), y0 = min(max(cy - side / 2, 0), h - side)
+        let rect = CGRect(x: x0.rounded(), y: y0.rounded(), width: side.rounded(), height: side.rounded())
+        guard let cropped = cg.cropping(to: rect) else { return nil }
+        ProfileSkinSegmenter.lock.lock()
+        defer { ProfileSkinSegmenter.lock.unlock() }
+        guard let mpImage = try? MPImage(uiImage: UIImage(cgImage: cropped)),
+              let result = try? segmenter.segment(image: mpImage),
+              let mask = result.categoryMask else { return nil }
+        let data = mask.uint8Data
+        let count = mask.width * mask.height
+        let bytes = (0..<count).map { data[$0] == ProfileSkinSegmenter.faceSkinClass ? UInt8(1) : UInt8(0) }
+        return ProfileSkinMask(
+            bytes: bytes, width: mask.width, height: mask.height,
+            originX: Int(rect.minX), originY: Int(rect.minY), scale: Float(rect.width) / Float(mask.width))
+    }
+
+    private func profileIoU(_ a: CGRect, _ b: CGRect) -> CGFloat {
+        let inter = a.intersection(b)
+        guard !inter.isNull, inter.width > 0, inter.height > 0 else { return 0 }
+        let area = inter.width * inter.height
+        let union = a.width * a.height + b.width * b.height - area
+        return union > 0 ? area / union : 0
+    }
+}
+
 #endif
 // swiftlint:enable file_length

@@ -102,6 +102,51 @@ final class DiagProfileMissTests: XCTestCase {
         }
     }
 
+    /// **診断**（合否の門番ではない）: 横顔の検出器比較。3D 経路の検出器に何を使うか
+    /// （SCRFD は重みが非商用のため使えない）を決めるため、`profile.mov` を 0.1 秒刻みで
+    /// 走査し、YuNet・BlazeFace（MediaPipe の顔検出）・Face Landmarker（参考）の
+    /// 検出率を並べる。数字を print するだけ。
+    func test_Diag_profileDetectorComparison() async throws {
+        guard let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("face_landmarker.task が見つかりません")
+        }
+        guard let src = FixtureLoader.videoURL(named: "profile") else {
+            throw XCTSkip("Fixtures/profile.mov がありません")
+        }
+        let asset = AVURLAsset(url: src)
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+
+        let yunet = YuNetFaceDetector()
+        let blaze = MediaPipeFaceBBoxDetector()
+        let landmarker = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+
+        var total = 0, yunetHit = 0, blazeHit = 0, lmHit = 0, anyHit = 0
+        var line = ""
+        var time = 0.0
+        while time < duration {
+            defer { time += 0.1 }
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil) else { continue }
+            let image = UIImage(cgImage: cg)
+            total += 1
+            let y = !yunet.detectFaceBoundingBoxes(in: image).isEmpty
+            let b = !blaze.detectFaceBoundingBoxes(in: image).isEmpty
+            let l = landmarker.landmarks(in: image) != nil
+            if y { yunetHit += 1 }
+            if b { blazeHit += 1 }
+            if l { lmHit += 1 }
+            if y || b || l { anyHit += 1 }
+            line += "\(y ? "Y" : "-")\(b ? "B" : "-")\(l ? "L" : "-") "
+        }
+        print("[DIAG-DETCMP] frames=\(total) YuNet=\(yunetHit) BlazeFace=\(blazeHit) "
+              + "Landmarker=\(lmHit) いずれか=\(anyHit)")
+        print("[DIAG-DETCMP] 並び(Y=YuNet B=BlazeFace L=Landmarker): \(line)")
+    }
+
     /// **診断**: 検出が落ちる末尾区間が、書き出しで実際に素通しになっているか。
     ///
     /// コードを読む限り `DetectionBridge` は片側にしか検出が無いと空を返すので
@@ -297,6 +342,117 @@ final class DiagProfileMissTests: XCTestCase {
             context.cgContext.rotate(by: radians)
             image.draw(in: CGRect(x: -size.width / 2, y: -size.height / 2,
                                   width: size.width, height: size.height))
+        }
+    }
+
+    /// **診断**: 横顔用 3D メッシュ（機能フラグ・資源あり）を写真の経路へ通した絵を PNG に出す。
+    /// `TEST_RUNNER_MASKME_3DDFA_DIR`（資源フォルダ）・`TEST_RUNNER_MASKME_3DDFA_PHOTO`（写真）・
+    /// `TEST_RUNNER_MASKME_3DDFA_OUT`（出力先）があるときだけ動く。フラグ OFF の絵も並べて出す。
+    @MainActor
+    func test_Diag_profileMeshPhoto() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let photo = env["MASKME_3DDFA_PHOTO"], let out = env["MASKME_3DDFA_OUT"],
+              let image = UIImage(contentsOfFile: photo) else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _PHOTO / _OUT が未設定")
+        }
+        func render(flag: Bool) throws -> UIImage {
+            ProfileMeshFeature.isEnabled = flag
+            let model = MosaicEditorModel(mode: .photo, recents: RecentItemsStore())
+            model.load(image: image)
+            print("[3DDFA-APP] flag=\(flag) detected=\(model.detectedFaces.count) meshes=\(model.profileMeshes.count)")
+            return try XCTUnwrap(model.previewImage)
+        }
+        defer { ProfileMeshFeature.isEnabled = false }
+        let off = try render(flag: false)
+        let on = try render(flag: true)
+        try XCTUnwrap(off.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_off.png"))
+        try XCTUnwrap(on.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_on.png"))
+    }
+
+    /// **診断**: ヨー角の閾値を決めるための走査。動画を細かい刻み（既定 0.05 秒＝実質スロー再生）で
+    /// 切り出し、各フレームで「MediaPipe が顔を拾えたか」「478 点由来のヨー概算」「3DDFA で当てはめた
+    /// 3D のヨー（基準）」を並べて出す。`TEST_RUNNER_MASKME_3DDFA_DIR` / `_VIDEO` / `_STEP` が要る。
+    @MainActor
+    func test_Diag_yawThresholdSweep() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let video = env["MASKME_3DDFA_VIDEO"], let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO が未設定、または face_landmarker.task が無い")
+        }
+        let step = Double(env["MASKME_3DDFA_STEP"] ?? "") ?? 0.05
+        ProfileMeshFeature.isEnabled = true
+        defer { ProfileMeshFeature.isEnabled = false }
+        let service = try XCTUnwrap(ProfileMeshResources.service)
+        let asset = AVURLAsset(url: URL(fileURLWithPath: video))
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let landmarker = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+        let yunet = YuNetFaceDetector()
+        var time = 0.0
+        print("[YAWSWEEP] t, mp(0/1), mpYaw, yaw3D, yunet(0/1)")
+        while time < duration {
+            defer { time += step }
+            guard let cg = try? generator.copyCGImage(
+                at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil) else { continue }
+            let image = UIImage(cgImage: cg)
+            let mp = landmarker.landmarks(in: image)
+            let mpYaw = mp.flatMap { ProfileMeshSelector.yawDegrees($0) }
+            let boxes = yunet.detectFaceBoundingBoxes(in: image)
+            var yaw3D: Float?
+            if let box = boxes.first {
+                let (w, h) = (Float(cg.width), Float(cg.height))
+                let px = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
+                yaw3D = service.fit(image: cg, box: px).flatMap { ProfileMeshSelector.yawDegrees(fitted: $0) }
+            }
+            print(String(format: "[YAWSWEEP] %.2f, %d, %@, %@, %d", time, mp == nil ? 0 : 1,
+                         mpYaw.map { String(format: "%.0f", $0) } ?? "-",
+                         yaw3D.map { String(format: "%.0f", $0) } ?? "-", boxes.isEmpty ? 0 : 1))
+        }
+    }
+
+    /// **診断**: 動画の書き出し経路で、横顔の 3D メッシュ（フラグ ON）が掛かるかを OFF と並べて見る。
+    /// `TEST_RUNNER_MASKME_3DDFA_DIR` / `_VIDEO` / `_OUT` が要る。指定時刻のフレームを PNG（off_/on_）に出す。
+    @MainActor
+    func test_Diag_profileMeshVideoExport() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let video = env["MASKME_3DDFA_VIDEO"], let out = env["MASKME_3DDFA_OUT"],
+              let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO / _OUT が未設定、または face_landmarker.task が無い")
+        }
+        defer { ProfileMeshFeature.isEnabled = false }
+        let times: [Double] = [2.2, 2.4, 2.5, 2.7, 3.2, 4.0]
+        for flag in [false, true] {
+            ProfileMeshFeature.isEnabled = flag
+            let asset = AVURLAsset(url: URL(fileURLWithPath: video))
+            let duration = CMTimeGetSeconds(try await asset.load(.duration))
+            let sourceID = UUID()
+            let clips = [TimelineClip(sourceID: sourceID, sourceStart: 0, sourceEnd: duration)]
+            let composition = try await TimelineCompositionBuilder()
+                .build(clips: clips, sources: [sourceID: asset], isPro: true).composition
+            let exporter = VideoMosaicExporter(
+                renderer: try MosaicRenderer(evaluator: TrackingEvaluator(smoothing: 1.0)),
+                landmarker: try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .video))
+            let outURL = try await exporter.export(
+                asset: composition, mapping: TimelineMapping(clips: clips),
+                applyRanges: [MosaicApplyRange(clipID: clips[0].id, sourceID: sourceID,
+                                               sourceStart: 0, sourceEnd: duration)]) { _ in }
+            defer { try? FileManager.default.removeItem(at: outURL) }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: outURL))
+            generator.appliesPreferredTrackTransform = true
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            for time in times {
+                guard let cg = try? generator.copyCGImage(
+                    at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
+                      let png = UIImage(cgImage: cg).pngData() else { continue }
+                try png.write(to: URL(fileURLWithPath: out)
+                    .appendingPathComponent("\(flag ? "on" : "off")_\(String(format: "%.1f", time)).png"))
+            }
         }
     }
 

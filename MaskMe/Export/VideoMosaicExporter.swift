@@ -1061,6 +1061,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         /// 直前フレームが属していたクリップ（境界跨ぎの時系列リセット判定用）。
         var previousClipID: UUID?
         var cachedLandmarkSets: [FaceLandmarkSet] = []
+        /// 478 点が外れた横顔の 3D メッシュ（機能フラグ ON・資源ありのときだけ入る）。`cachedLandmarkSets` と
+        /// 同じ寿命で、検出更新のたびに作り直し、区間外・クリップ境界で捨てる。検出キャッシュには書かない。
+        var profileMeshes: [ProfileMeshFrame] = []
         var cachedBackgroundMask: MaskBuffer?
         /// 直前フレームのモザイク適用区間ゲートの状態（S10）。nil = まだ 1 枚も
         /// 処理していない。区間へ再入した最初のフレームで、検出間引きに関係なく
@@ -1143,9 +1146,11 @@ public final class VideoMosaicExporter: @unchecked Sendable {
             // 背景マスクは区間へ戻ったときには別時刻のものなので、ここで捨てる。
             // 検出そのものを走らせないぶん、区間外が長いほど書き出しが速くなる。
             loop.cachedLandmarkSets = []
+            loop.profileMeshes = []
             loop.cachedBackgroundMask = nil
             landmarkSmoother.reset()
         } else if loop.frameIndex % detectionInterval == 0 || crossedClipBoundary || gateChanged {
+            if crossedClipBoundary { loop.profileMeshes = [] }
             refreshDetection(
                 DetectionFrame(sourceBuffer: sourceBuffer, timeSec: timeSec,
                                timestampMs: timestampMs, location: location, mapping: mapping,
@@ -1153,6 +1158,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                                selectedFaceTargets: selectedFaceTargets,
                                faceEnabled: faceEnabled, backgroundEnabled: backgroundEnabled),
                 cachedLandmarkSets: &loop.cachedLandmarkSets,
+                profileMeshes: &loop.profileMeshes,
                 cachedBackgroundMask: &loop.cachedBackgroundMask)
         }
 
@@ -1182,6 +1188,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
             sourceBuffer: sourceBuffer,
             pts: pts,
             landmarkSets: loop.cachedLandmarkSets,
+            profileMeshes: faceEnabled ? loop.profileMeshes : [],
             additionalPaths: additionalPaths,
             backgroundMask: loop.cachedBackgroundMask,
             backgroundBlock: backgroundBlock,
@@ -1225,6 +1232,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
     /// 背景マスクも同じ間隔で更新する（毎フレームは重いため）。
     private func refreshDetection(_ frame: DetectionFrame,
                                   cachedLandmarkSets: inout [FaceLandmarkSet],
+                                  profileMeshes: inout [ProfileMeshFrame],
                                   cachedBackgroundMask: inout MaskBuffer?) {
         if frame.faceEnabled {
             // 素材スコープのキャッシュから近傍フレームを探す（なければ新規検出）。
@@ -1257,6 +1265,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
             } else {
                 fromCache = []
             }
+            // 3D 横顔の候補から「既知の顔」を除くための、**選択で絞る前**の顔。絞った後を使うと、選択から外した顔を
+            // 補助検出器が拾い直して 3D で覆ってしまう（顔の選択を無視する）。
+            var knownFaces = fromCache
             if !fromCache.isEmpty {
                 cachedLandmarkSets = filterToSelected(fromCache, targets: frame.selectedFaceTargets,
                                                       signatures: cacheSignatures)
@@ -1271,13 +1282,16 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 perfDetectCalls += 1
                 // その場検出には署名が無い（作るには合成済みフレームから埋め込みを
                 // 計算する必要があり、書き出し速度に直に効く）。位置追跡だけで判定する。
+                knownFaces = detected
                 cachedLandmarkSets = filterToSelected(detected, targets: frame.selectedFaceTargets,
                                                       signatures: [])
             }
+            profileMeshes = makeProfileMeshes(in: frame.sourceBuffer, excluding: knownFaces)
             // 描画直前の EMA。検出更新のタイミング（= 位置が変わりうる瞬間）にだけかける。
             cachedLandmarkSets = landmarkSmoother.smooth(cachedLandmarkSets)
         } else {
             cachedLandmarkSets = []
+            profileMeshes = []
         }
         // セグメンテーションが一時的に失敗（nil）したら直前のマスクを維持する。
         // nil で上書きすると、その間のフレームで背景が無加工のまま書き出されてしまう。
@@ -1299,6 +1313,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         sourceBuffer: CVPixelBuffer,
         pts: CMTime,
         landmarkSets: [FaceLandmarkSet],
+        profileMeshes: [ProfileMeshFrame],
         additionalPaths: [FaceMaskBuilder.RegionPath],
         backgroundMask: MaskBuffer?,
         backgroundBlock: Float,
@@ -1334,6 +1349,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 landmarkSets: landmarkSets, additionalPaths: additionalPaths,
                 waitForCompletion: true
             )
+            // 横顔の 3D メッシュは顔モザイクの直後（背景モザイクの前）に重ねる。空なら 1 パスも発行しない。
+            renderer.renderProfileMeshes(on: intermediate, meshes: profileMeshes, waitForCompletion: true)
             renderer.renderBackground(
                 input: intermediate, into: outputTexture,
                 mask: backgroundMask,
@@ -1345,6 +1362,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 landmarkSets: landmarkSets, additionalPaths: additionalPaths,
                 waitForCompletion: true
             )
+            renderer.renderProfileMeshes(on: outputTexture, meshes: profileMeshes, waitForCompletion: true)
         }
 
         // レターボックス（余白）の塗り（S13）。**モザイクの後・テキストの前**に置く。
@@ -1396,6 +1414,23 @@ public final class VideoMosaicExporter: @unchecked Sendable {
     }
 
     // MARK: - Detection helpers
+
+    /// 478 点が外れた横顔を 3D メッシュで覆う（機能フラグ・資源が無ければ空）。
+    /// 動画は書き出しの検出更新ごとに作り直す。検出キャッシュには触れない（空エントリを書かない規約）。
+    private func makeProfileMeshes(in buffer: CVPixelBuffer, excluding known: [FaceLandmarkSet]) -> [ProfileMeshFrame] {
+        guard let service = ProfileMeshResources.service else { return [] }
+        let ci = CIImage(cvPixelBuffer: buffer)
+        let scale = min(detectMaxWidth / ci.extent.width, 1.0)
+        let resized = scale < 1.0 ? ci.transformed(by: CGAffineTransform(scaleX: scale, y: scale)) : ci
+        guard let cg = ciContext.createCGImage(resized, from: resized.extent) else { return [] }
+        let image = UIImage(cgImage: cg)
+        let (w, h) = (Float(cg.width), Float(cg.height))
+        return landmarker.profileCandidateBoxes(in: image, excluding: known).flatMap { box -> [ProfileMeshFrame] in
+            let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
+            let skin = landmarker.profileSkinMask(in: image, around: box)
+            return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
+        }
+    }
 
     private func detectAll(in buffer: CVPixelBuffer, timestampMs: Int) -> [FaceLandmarkSet] {
         let ci = CIImage(cvPixelBuffer: buffer)
