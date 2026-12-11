@@ -86,6 +86,10 @@ struct VideoTimelineView: View {
     /// 1 イベントごとに（動画の画面全体を組む）この View の body が丸ごと評価し直され、
     /// 縦スクロールがカクついた。値を読む 2 か所（段の中身・アイコン列）だけが購読する。
     @State var layerScroll = LayerScrollState()
+    /// 「クリップ」ツールを選んでいるか。クリップ・レイヤーを選ぶと自動で true になり、
+    /// 選択が外れると false に戻る（`onChange(of: model.timelineSelection)`）。
+    /// 顔・背景など他のツールへはツールバーからいつでも切り替えられる。
+    @State var clipToolActive = false
 
     /// 1 回の要求で投入するサムネイル枚数の上限（メモリと生成時間の歯止め）。
     ///
@@ -155,6 +159,9 @@ struct VideoTimelineView: View {
         .onChange(of: model.isPlaying) { playing in
             thumbnails.setPlaying(playing)
             if !playing { scheduleThumbnailRefresh() }
+        }
+        .onChange(of: model.timelineSelection) { selection in
+            clipToolActive = !selection.isEmpty
         }
         .onChange(of: model.timeline) { _ in
             pruneSelection()
@@ -231,23 +238,11 @@ struct VideoTimelineView: View {
                        targetClipID: selectedClipID ?? playheadClipID,
                        canAddText: canAddTimedItem,
                        onAddText: { showTextInputSheet = true },
-                       focusItemID: nil)
-            // 選んだクリップ・レイヤーの操作群（選択解除・分割…）。段の**上**へ重ねるので、
-            // 選択でレイアウトが伸び縮みせず（プレビューが動かない）、道具の段も押し出されない。
-            .overlay(alignment: .top) {
-                if !selectionGroupItems.isEmpty {
-                    TimelineToolbarView(items: selectionGroupItems, focusItemID: nil)
-                        .frame(height: Self.selectionBarHeight)
-                        .background(.regularMaterial)
-                        .offset(y: -Self.selectionBarHeight)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.15), value: selectionGroupItems.isEmpty)
+                       focusItemID: nil,
+                       isClipToolActive: clipToolActive,
+                       clipPanelItems: clipPanelItems,
+                       onDeselect: { model.timelineSelection = TimelineSelection() })
     }
-
-    /// 選択の操作群の帯の高さ（ツールバー 1 段ぶん）。
-    private static let selectionBarHeight: CGFloat = TimelineMetrics.toolbarHeight
 
     // MARK: - トラック
 

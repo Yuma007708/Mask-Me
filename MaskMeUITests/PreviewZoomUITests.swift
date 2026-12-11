@@ -126,6 +126,9 @@ final class PreviewZoomUITests: XCTestCase {
 
         let ratio = app.buttons["比率"]
         XCTAssertTrue(ratio.waitForExistence(timeout: 15), "ドックに「比率」が無い")
+        // 「クリップ」ツールが先頭に増えたぶん、右側の項目は横スクロールの先にある。
+        let screenWidth = app.windows.firstMatch.frame.maxX
+        for _ in 0..<3 where ratio.frame.maxX > screenWidth { app.buttons["テキスト"].swipeLeft() }
         ratio.tap()
         // **要素の型を決め打ちしない**（`TimelineGestureUITests.element(_:)` と同じ理由）。
         let square = app.descendants(matching: .any)

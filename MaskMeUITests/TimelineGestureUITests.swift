@@ -326,11 +326,15 @@ final class TimelineGestureUITests: XCTestCase {
         app.buttons["一時停止"].tap()
     }
 
-    /// **クリップを選んでも道具は変わらない。**（旧 UI で最も頻繁に段が飛んだ操作）
-    func test_selectingClip_doesNotCloseDockRoute() {
+    /// **クリップを選ぶと「クリップ」ツールのパネルへ切り替わり、顔などへはいつでも戻せる。**
+    /// （ツールバーを 1 本にする設計: 旧 UI は選択で段が飛んだが、いまは切替が明示的で
+    /// 選択中でも道具のボタンは常に押せる）
+    func test_selectingClip_switchesToClipTool_andToolsStayReachable() {
         openFaceTab()
         app.otherElements[Track.clipBand].tap()
-        XCTAssertTrue(strengthBar.exists, "クリップを選んだら顔のパネルが消えた")
+        XCTAssertTrue(app.buttons["分割"].waitForExistence(timeout: 5), "クリップを選んでも操作が出ない")
+        app.buttons["顔"].tap()
+        XCTAssertTrue(strengthBar.waitForExistence(timeout: 5), "選択中に顔へ戻せない")
     }
 
     /// 矩形の段の「完了」は 1 回で最上段（顔のパネル）へ戻す。

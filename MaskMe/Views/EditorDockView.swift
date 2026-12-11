@@ -38,6 +38,11 @@ struct EditorDockView: View {
     let onAddText: () -> Void
     /// 道具の段で先頭へ寄せる項目（クリップ・レイヤー選択時の操作群の先頭）。
     var focusItemID: String?
+    /// 「クリップ」ツールを選んでいるか／そのオプション（分割・複製…）／選択を外す操作。
+    /// 動画編集だけが使う（写真モードは既定のまま＝使わない）。
+    var isClipToolActive = false
+    var clipPanelItems: [TimelineToolItem] = []
+    var onDeselect: (() -> Void)?
     /// 色調補正の詳細（4 スライダー）シートの提示条件。
     ///
     /// **この View だけが持つローカル状態。** `speedSheetClipID` のように
@@ -369,6 +374,33 @@ struct EditorDockView: View {
 extension EditorDockView {
     @ViewBuilder
     var toolPanel: some View {
+        if isClipToolActive {
+            clipPanel
+        } else {
+            toolPanelForTool
+        }
+    }
+
+    /// クリップ: 先頭の × で選択解除、続けて分割・複製・速度・変形・音量・削除。
+    private var clipPanel: some View {
+        HStack(spacing: 0) {
+            Button { onDeselect?() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(AppTheme.ink)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(AppTheme.surface))
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 12)
+            .accessibilityIdentifier("editor.clipDeselect")
+            .accessibilityLabel("選択解除")
+            TimelineToolbarView(items: clipPanelItems, focusItemID: nil)
+        }
+    }
+
+    @ViewBuilder
+    private var toolPanelForTool: some View {
         switch tool {
         case .face: facePanel
         case .background: backgroundPanel

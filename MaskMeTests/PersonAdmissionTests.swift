@@ -55,6 +55,65 @@ final class PersonAdmissionTests: XCTestCase {
         }
     }
 
+    // MARK: - 振り向いた同じ人が 2 つのサムネイルになる件
+
+    private func admitSignedFace(_ model: MosaicEditorModel, at center: (Double, Double), sourceID: UUID) {
+        let signature = makeSignature(axis: 7)
+        for t in [0.0, 0.5, 1.0] {
+            model.admitEmergingPersons(faces: [fakeFace(cx: center.0, cy: center.1)],
+                                       signatures: [signature],
+                                       sourceID: sourceID, sourceTime: t, frame: UIImage())
+        }
+    }
+
+    private func unsignedTarget(_ model: MosaicEditorModel, at center: (Double, Double),
+                                sourceID: UUID, selected: Bool = true) {
+        var t = target(cx: center.0, cy: center.1, personID: nil, isSelected: selected)
+        t.sourceID = sourceID
+        model.detectedFaces.append(t)
+    }
+
+    /// 同じ場所に居る署名なしの選択済みターゲットへ人物IDを付けて 1 つにまとめる（件数は増えない）。
+    func test_admit_adoptsNearbyUnsignedSelectedTarget() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.52, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 1)
+        XCTAssertNotNil(model.detectedFaces[0].personID)
+        XCTAssertTrue(model.detectedFaces[0].isSelected)
+    }
+
+    /// 離れた別人はまとめない（すれ違い・近づきの手前）。
+    func test_admit_doesNotAdoptFarTarget() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.2, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.5, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 2)
+        XCTAssertNil(model.detectedFaces[0].personID)
+    }
+
+    /// 近くに署名なしが 2 件あって曖昧なら、まとめずに別のサムネイルとして足す。
+    func test_admit_doesNotAdoptWhenAmbiguous() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.49, 0.5), sourceID: source)
+        unsignedTarget(model, at: (0.53, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.51, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 3)
+    }
+
+    /// 未選択の顔へは混ぜない／別素材の顔へは混ぜない。
+    func test_admit_doesNotAdoptUnselectedOrOtherSource() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: source, selected: false)
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: UUID())
+        admitSignedFace(model, at: (0.5, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 3)
+    }
+
     // MARK: - Step 2: 署名を測ったフレームの配線
 
     /// **ライブ検出の間引き**: 0.5s（`signatureIntervalSec`）未満の間隔で2回投げたとき、

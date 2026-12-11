@@ -77,5 +77,16 @@ final class EditorSelectionFlowUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.5)
         shot("07_afterDeselect")
         XCTAssertFalse(splitExists, "「選択解除」を押しても選択が外れない")
+
+        // ツールバーの「クリップ」ツール: 未選択で押すとプレイヘッド直下のクリップを選んで
+        // オプション（分割…）が出る。もう一度押すと外れる。
+        app.buttons["クリップ"].tap()
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("08_clipTool")
+        XCTAssertTrue(splitExists, "「クリップ」ツールを押しても操作群が出ない")
+        // 選択中でも他の道具へ切り替えられ、ツールバーは 1 本のまま。
+        app.buttons["顔"].tap()
+        XCTAssertFalse(splitExists, "顔へ切り替えてもクリップの操作が残っている")
+        XCTAssertTrue(app.buttons["書き出す"].exists, "書き出すが見つからない")
     }
 }

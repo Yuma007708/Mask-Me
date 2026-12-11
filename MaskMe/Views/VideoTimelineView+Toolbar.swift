@@ -42,18 +42,41 @@ extension VideoTimelineView {
     /// ズームは**どの段でも末尾に置く**（ピンチが使えないときの代替という
     /// アクセシビリティ上の役割があり、落とせない。`zoomItems` の doc 参照）。
     var toolItems: [TimelineToolItem] {
-        toolSelectorItems + commonItems + selectionGroupItems + zoomItems
+        toolRowItems
     }
 
-    /// 道具の段（常に 5 つの道具 ＋ 音楽・比率・追加 ＋ ズーム）。**選択の操作群は含めない**——
-    /// 操作群は別の細い帯（`VideoTimelineView.selectionBar`）へ出す。同じ段に並べると、選んだ瞬間に
-    /// 道具が画面の外へ押し出されて「選ぶとモザイクがかけられない」になる（実機で踏んだ）。
+    /// 道具の段（これが画面で唯一のツールバー）。
+    /// 並び: クリップ / 顔 / 背景 / フィルター / 切り抜き / テキスト ｜ 音楽 / 比率 / 追加 ｜ ズーム。
+    /// クリップ・レイヤーの操作（分割・複製・速度…）は**帯を増やさず**、「クリップ」ツールの
+    /// オプションパネル（`clipPanelItems`）へ出す。
     var toolRowItems: [TimelineToolItem] {
-        toolSelectorItems + commonItems + zoomItems
+        [clipToolItem] + toolSelectorItems + commonItems + zoomItems
     }
 
-    /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**で、
-    /// 選択状態に関わらず先頭に固定する（選んだ道具のオプションは真上のパネルに出る）。
+    /// 「クリップ」ツール。選択中ならその選択を外し、未選択ならプレイヘッド直下のクリップを選ぶ
+    /// （選ぶと `clipToolActive` が自動で立つ）。
+    private var clipToolItem: TimelineToolItem {
+        let hasSelection = !model.timelineSelection.isEmpty
+        return TimelineToolItem(
+            title: "クリップ", systemImage: "scissors",
+            isEnabled: hasSelection || playheadClipID != nil, role: .cut,
+            isSelected: clipToolActive) {
+                if hasSelection {
+                    model.timelineSelection = TimelineSelection()
+                } else {
+                    model.timelineSelection.selectClip(playheadClipID)
+                }
+            }
+    }
+
+    /// 「クリップ」ツールのオプションパネルに並べる操作（分割・複製・速度・変形・音量・削除）。
+    /// 「フィルター」は道具側にあるので重ねない。選択解除はパネル先頭の × が持つ。
+    var clipPanelItems: [TimelineToolItem] {
+        selectionToolItems.filter { $0.title != "フィルター" }
+    }
+
+    /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**。
+    /// 選んだ道具のオプションは真上のパネルに出る。
     private var toolSelectorItems: [TimelineToolItem] {
         PhotoTool.allCases.map { tool in
             let role: TimelineToolItem.Role
@@ -64,32 +87,16 @@ extension VideoTimelineView {
             }
             return TimelineToolItem(title: tool.title, systemImage: tool.symbolName,
                                     isEnabled: true, role: role,
-                                    isSelected: videoTool == tool) { videoTool = tool }
+                                    isSelected: videoTool == tool && !clipToolActive) {
+                videoTool = tool
+                clipToolActive = false
+            }
         }
     }
 
     /// 5 つの道具の右に、仕切りを挟んで並べる項目（音楽・比率・素材の追加）。
     private var commonItems: [TimelineToolItem] {
         [addAudioItem, aspectRatioItem, addMediaItem]
-    }
-
-    /// クリップ・加工レイヤーを選んでいるときだけ、さらに右へ足す操作
-    /// （分割・複製・速度・変形・音量・削除）。道具の位置は選択で動かない。
-    /// 「フィルター」は道具側にあるので重ねない。
-    var selectionGroupItems: [TimelineToolItem] {
-        guard selectedClip != nil || selectedLayer != nil else { return [] }
-        let items = [deselectItem] + selectionToolItems.filter { $0.title != "フィルター" }
-        return [items[0].withSeparatorBefore()] + items.dropFirst()
-    }
-
-    /// 選択を外す。**操作群の先頭に置く**（クリップが帯の全幅を占めると、空白タップでは外せない。
-    /// 選んだままではクリップ全体が選択対象になり、「何も選んでいない」状態へ戻る手段が無かった）。
-    /// 同じクリップをもう一度タップしても外れる（`TimelineClipBandView`）。
-    private var deselectItem: TimelineToolItem {
-        TimelineToolItem(title: "選択解除", systemImage: "xmark.circle",
-                         isEnabled: true, role: .neutral) {
-            model.timelineSelection = TimelineSelection()
-        }
     }
 
     /// 選択状態で入れ替わる部分（ズームを除く）。
