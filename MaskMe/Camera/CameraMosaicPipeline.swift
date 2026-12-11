@@ -38,6 +38,12 @@ final class CameraMosaicPipeline {
     private let advancer = CameraFlowAdvancer()
 
     private let stateLock = NSLock()
+    /// 478 点が外れた横顔の 3D メッシュ（検出キュー上で作り、検出時刻つきで持つ。`stateLock` で守る）。
+    /// 機能フラグ・資源が無ければ常に空。検出（10Hz）に相乗りするので、鮮度は `profileFreshnessSeconds` で切る。
+    private var liveProfileMeshes: (time: Double, meshes: [ProfileMeshFrame])?
+    private static let profileFreshnessSeconds = 0.35
+    /// 今のフレームに重ねる横顔メッシュ。**`videoQueue` 上でだけ**読み書きする（描画関数が参照する）。
+    var frameProfileMeshes: [ProfileMeshFrame] = []
     private var selection = CameraFaceSelection()
     /// 描画対象の顔添字（`propagator.faces` 基準）。検出合流・タップ時に更新。
     private var maskedIdx: [Int] = []
@@ -205,6 +211,7 @@ final class CameraMosaicPipeline {
             let block: Float
             let recorder: CameraRecorder?
             let photoCompletion: ((UIImage?) -> Void)?
+            let profileMeshes: [ProfileMeshFrame]
         }
         let job = withLock { () -> FrameJob in
             // 録画開始要求はフレーム実寸が要るのでここで具現化する
@@ -226,10 +233,12 @@ final class CameraMosaicPipeline {
                 faces.append(all[index])
                 options.append(renderOption(forTrackAt: index))
             }
+            let fresh = liveProfileMeshes.flatMap { t - $0.time <= Self.profileFreshnessSeconds ? $0.meshes : nil }
             return FrameJob(faces: faces, options: options, block: blockSize,
-                            recorder: recorder, photoCompletion: cb)
+                            recorder: recorder, photoCompletion: cb, profileMeshes: fresh ?? [])
         }
         renderer.params = MosaicParams(block: job.block)
+        frameProfileMeshes = job.profileMeshes
 
         if let activeRecorder = job.recorder {
             renderRecordingFrame(
@@ -362,6 +371,9 @@ final class CameraMosaicPipeline {
             let image = UIImage(cgImage: cg)
             let result = self.scanner.liveLandmarks(in: image, atMediaSeconds: t)
             let detectionSize = CGSize(width: cg.width, height: cg.height)
+            // 478 点が外れた横顔の 3D メッシュ（フラグ・資源が無ければ空で即戻る）。録画中の焼き込みにも掛かる。
+            let profile = ProfileMeshResources.service == nil
+                ? [] : MosaicEditorModel.profileMeshes(scanner: self.scanner, image: image, faces: result.faces)
             // 署名は**実検出のフレームでだけ**測る。フロー橋渡し由来の顔は位置が
             // 近似なので、切り出しがずれた顔から作った署名で人物を判断してしまう。
             // ロック外で測る（推論が重く、フレーム処理を待たせられない）。
@@ -372,6 +384,7 @@ final class CameraMosaicPipeline {
                 : []
             var counts: (detected: Int, unmasked: Int) = (0, 0)
             self.withLock {
+                self.liveProfileMeshes = (t, profile)
                 if !result.faces.isEmpty {
                     self.propagator.completeDetection(
                         token: token, faces: result.faces, imageSize: detectionSize)

@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import MosaicCore
 import XCTest
 @testable import MaskMe
 
@@ -120,6 +121,59 @@ final class CameraCaptureTests: XCTestCase {
         let image = try XCTUnwrap(photo, "写真が生成されていない")
         XCTAssertEqual(image.size.width * image.scale, landscape.height, "縦長に回転されるはず")
         XCTAssertEqual(image.size.height * image.scale, landscape.width, "縦長に回転されるはず")
+    }
+
+    /// **診断**: 実画像をカメラフレームとして流し、横顔の 3D メッシュ（フラグ ON）が撮影（写真）に焼き込まれるか。
+    /// `TEST_RUNNER_MASKME_3DDFA_DIR` / `_PHOTO`（画像）/ `_OUT` が要る。cam_off.png / cam_on.png を出す。
+    func test_Diag_profileMeshCameraPhoto() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env[ProfileMeshResources.directoryEnvironmentKey] != nil,
+              let photo = env["MASKME_3DDFA_PHOTO"], let out = env["MASKME_3DDFA_OUT"],
+              let image = UIImage(contentsOfFile: photo), let cg = image.cgImage else {
+            throw XCTSkip("MASKME_3DDFA_DIR / _PHOTO / _OUT が未設定")
+        }
+        defer { ProfileMeshFeature.isEnabled = false }
+        for flag in [false, true] {
+            ProfileMeshFeature.isEnabled = flag
+            let pipeline = try XCTUnwrap(CameraMosaicPipeline(settings: DetectionSettings()))
+            // 検出（10Hz）が回って鮮度 0.35 秒内の結果が付くまで、30fps で流し続ける。
+            for i in 0..<40 {
+                pipeline.process(sampleBuffer: try makeSampleBuffer(
+                    from: cg, pts: CMTime(value: CMTimeValue(i), timescale: 30)))
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            let result = await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
+                pipeline.capturePhoto { cont.resume(returning: $0) }
+                pipeline.process(sampleBuffer: (try? makeSampleBuffer(
+                    from: cg, pts: CMTime(value: 40, timescale: 30)))!)
+            }
+            let png = try XCTUnwrap(try XCTUnwrap(result).pngData())
+            try png.write(to: URL(fileURLWithPath: out).appendingPathComponent(flag ? "cam_on.png" : "cam_off.png"))
+        }
+    }
+
+    private func makeSampleBuffer(from cg: CGImage, pts: CMTime) throws -> CMSampleBuffer {
+        let pixelBuffer = try makePixelBuffer(fill: 0, size: CGSize(width: cg.width, height: cg.height))
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        if let ctx = CGContext(
+            data: CVPixelBufferGetBaseAddress(pixelBuffer), width: cg.width, height: cg.height,
+            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+        var formatDesc: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &formatDesc)
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 30), presentationTimeStamp: pts, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        let status = CMSampleBufferCreateReadyWithImageBuffer(
+            allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer,
+            formatDescription: try XCTUnwrap(formatDesc), sampleTiming: &timing, sampleBufferOut: &sample)
+        guard status == noErr, let sample else { throw NSError(domain: "test", code: Int(status)) }
+        return sample
     }
 
     // MARK: - ヘルパー
