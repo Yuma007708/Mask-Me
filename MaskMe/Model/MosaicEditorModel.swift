@@ -847,6 +847,13 @@ public final class MosaicEditorModel: ObservableObject {
         scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet]
     ) -> [ProfileMeshFrame] {
         guard let service = ProfileMeshResources.service, let cg = image.cgImage else { return [] }
+        #if DEBUG
+        let started = CFAbsoluteTimeGetCurrent()
+        defer {
+            print(String(format: "[MM3D] 1サイクル %.0f ms (%dx%d)", (CFAbsoluteTimeGetCurrent() - started) * 1000,
+                         cg.width, cg.height))
+        }
+        #endif
         let (w, h) = (Float(cg.width), Float(cg.height))
         return scanner.profileCandidateBoxes(in: image, excluding: faces).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]

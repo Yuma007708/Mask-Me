@@ -366,6 +366,18 @@ final class DiagProfileMissTests: XCTestCase {
         defer { ProfileMeshFeature.isEnabled = false }
         let off = try render(flag: false)
         let on = try render(flag: true)
+        // 速度: 2 回目以降（モデル読み込み済み）の写真 1 枚あたりの 3D 当てはめ込みの所要時間。
+        ProfileMeshFeature.isEnabled = true
+        let model = MosaicEditorModel(mode: .photo, recents: RecentItemsStore())
+        let t0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<5 { model.load(image: image) }
+        print(String(format: "[3DDFA-APP] load(image:) 5回 平均 %.0f ms（3D込み）",
+                     (CFAbsoluteTimeGetCurrent() - t0) / 5 * 1000))
+        ProfileMeshFeature.isEnabled = false
+        let t1 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<5 { model.load(image: image) }
+        print(String(format: "[3DDFA-APP] load(image:) 5回 平均 %.0f ms（3Dなし）",
+                     (CFAbsoluteTimeGetCurrent() - t1) / 5 * 1000))
         try XCTUnwrap(off.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_off.png"))
         try XCTUnwrap(on.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_on.png"))
     }
