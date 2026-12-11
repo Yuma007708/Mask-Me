@@ -46,6 +46,12 @@ enum UITestBootstrap {
 
     /// 種の動画の URL。無ければ作る。**生成は主スレッドの外で行う。**
     static func seedVideoURL() async -> URL? {
+        // `-uiTestSeedVideoPath <ファイル>` が付いていればその動画を使う（顔入り動画での目視確認用）。
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-uiTestSeedVideoPath"), index + 1 < arguments.count,
+           FileManager.default.fileExists(atPath: arguments[index + 1]) {
+            return URL(fileURLWithPath: arguments[index + 1])
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("uitest-seed.mov")
         if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,
            size > 0 {
@@ -60,6 +66,13 @@ enum UITestBootstrap {
     /// 絵は縦・横で違う色にしてある——写真モードの向き（回転・反転）を目で確かめる
     /// ときに、上下左右が分からない一様な絵だと判断できないため。
     static func seedPhotoImage() -> UIImage {
+        // `-uiTestSeedPhotoPath <ファイル>` が付いていればその画像を使う
+        // （顔の見た目など、実写でないと確かめられない画面の目視確認用）。
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-uiTestSeedPhotoPath"), index + 1 < arguments.count,
+           let image = UIImage(contentsOfFile: arguments[index + 1]) {
+            return image
+        }
         let size = seedSize
         let format = UIGraphicsImageRendererFormat.default()
         format.scale = 1

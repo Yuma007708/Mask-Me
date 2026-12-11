@@ -1,65 +1,57 @@
 import MosaicCore
 import SwiftUI
 
-/// 写真ドックの道具（色調補正など。今後拡張）。
+/// 写真ドックの道具。下の横スクロールの 1 本（`EffectTabBar`）に、この順で並ぶ。
 ///
-/// **`MosaicEditorModel.EffectTab` とは別の型にする。** `EffectTab` は
-/// 「ON/OFF と粗さを持つ効果」（顔・背景モザイク）の型で、色調補正は矩形と同じ理由
-/// （`EditorDockRoute.colorGrade` の doc 参照）で ON/OFF フラグを持たない別の性質。
-/// ここへ case を足すと `EffectTab.allCases` を並べている `EffectTabBar` の意味が壊れる。
+/// 顔・背景は「モザイクの対象」、残りは加工の道具。**選んだ道具のオプションは
+/// ツールバー直上の 1 枚のパネルに出る**（`EditorView.photoToolPanel`）。
+/// 回転は独立した道具にせず「切り抜き」のパネルへ入れてある（5 つが画面幅に収まり、
+/// 右端が見切れないようにするため。機能は減らしていない）。ステッカーも「テキスト」の
+/// 入力シート（文字／ステッカーの切り替え付き）から追加する。
 enum PhotoTool: String, CaseIterable, Identifiable {
+    case face
+    case background
     case colorGrade
-    /// クロップ（切り抜き）段への入口。**モード遷移ではない。** `EffectTab` の
-    /// ON/OFF トグルとは性質が違う（`EditorDockRoute.crop` の doc 参照。動画側の
-    /// `cropItem`＝`TimelineToolItem` と同じ「作品全体の設定」）ので、`EffectTab`
-    /// ではなくこちらへ足す。押すと `model.enterDock(.crop)` を呼ぶだけで、
-    /// 段の中身の入れ替えは `EditorView.dock` が持つ（`activate(_:)` 参照）。
     case crop
-    /// テキスト・ステッカーの追加（写真モード底上げ 第2段）。**入口は 1 個に相乗りさせる。**
-    /// 動画側は文字とステッカーで同じシート（`TimelineTextInputSheet`）を共有しており
-    /// （`Mode` の Picker で切り替える）、写真も同じ流儀に揃える。ここに `.sticker` を
-    /// 別 case として持つのは、道具列のボタンとしては見た目を分けたいため
-    /// （タップした瞬間にどちらの意図か伝わるほうが良い）だが、開くシートは同じ。
     case text
-    case sticker
-    /// 回転（写真モード底上げ 第6段）。タップで `PhotoRotateBar` を出し入れする
-    /// （シートは開かない——`colorGrade`/`text`/`sticker` と違い、回転は
-    /// ワンタップの即時操作 3 個の並びなので、写真.app に合わせてインラインの帯にする）。
-    case rotate
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .face: return "顔"
+        case .background: return "背景"
         case .colorGrade: return "フィルター"
         case .crop: return "切り抜き"
         case .text: return "テキスト"
-        case .sticker: return "ステッカー"
-        case .rotate: return "回転"
         }
     }
 
-    /// 道具の役割（色分けの表は `AppTheme.ToolAccent`）。**動画側の同じ道具と同じ色に
-    /// する**——「フィルター」「テキスト」は動画のツールバーでも `decorate`、
-    /// 「切り抜き」「回転」は `shape`。写真と動画で同じ道具の色が違うと、色分けが
-    /// 意味を失う（`AppTheme` の doc: 道具の表とタイムラインの帯の表は 1 つに保つ）。
+    /// 道具の役割（色分けの表は `AppTheme.ToolAccent`）。**動画側の同じ道具と同じ色。**
     var accent: Color {
         switch self {
-        case .colorGrade, .text, .sticker: return AppTheme.ToolAccent.decorate
-        case .crop, .rotate: return AppTheme.ToolAccent.shape
+        case .face, .background: return AppTheme.ToolAccent.mask
+        case .colorGrade, .text: return AppTheme.ToolAccent.decorate
+        case .crop: return AppTheme.ToolAccent.shape
         }
     }
 
     var symbolName: String {
         switch self {
+        case .face: return "face.smiling"
+        case .background: return "photo"
         case .colorGrade: return "slider.horizontal.3"
         case .crop: return "crop"
         case .text: return "textformat"
-        // **`face.smiling` は使わない。** 同じ段に並ぶ「顔」（モザイクを掛ける
-        // 対象）が同じ絵で、色だけ違う状態になっていた。意味の違う 2 つが同じ絵だと
-        // 色分けの効果が消える。
-        case .sticker: return "sparkles"
-        case .rotate: return "rotate.left"
+        }
+    }
+
+    /// 道具に対応するモザイクの対象（顔・背景のみ）。
+    var effectTab: MosaicEditorModel.EffectTab? {
+        switch self {
+        case .face: return .face
+        case .background: return .background
+        default: return nil
         }
     }
 }
@@ -78,6 +70,8 @@ struct PhotoDockChip: View {
     let title: String
     let accent: Color
     let isActive: Bool
+    /// 選択中の道具（パネルを出している道具）。ハイライトの地を敷く。
+    var isSelected = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -92,7 +86,11 @@ struct PhotoDockChip: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(AppTheme.ink)
         }
-        .frame(width: 74, height: 62)
+        .frame(width: 68, height: 62)
+        .background(
+            RoundedRectangle(cornerRadius: AppTheme.chipRadius + 4, style: .continuous)
+                .fill(isSelected ? Color.white.opacity(0.1) : .clear)
+        )
     }
 }
 
@@ -103,12 +101,14 @@ struct PhotoDockChip: View {
 struct PhotoToolButton: View {
     let tool: PhotoTool
     let isActive: Bool
+    var isSelected = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             PhotoDockChip(symbolName: tool.symbolName, title: tool.title,
-                          accent: tool.accent, isActive: isActive)
+                          accent: tool.accent, isActive: isActive,
+                          isSelected: isSelected)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("editor.photoTool.\(tool.rawValue)")

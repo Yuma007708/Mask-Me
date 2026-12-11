@@ -156,10 +156,11 @@ final class EditorCropUITests: XCTestCase {
         XCTAssertTrue(element("editor.objectMask").waitForExistence(timeout: 15), "矩形ができていない")
     }
 
+    /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let mosaic = app.buttons["モザイク"]
-        XCTAssertTrue(mosaic.waitForExistence(timeout: 15), "ドックに「モザイク」が無い")
-        mosaic.tap()
+        let face = app.buttons["顔"]
+        XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
+        face.tap()
     }
 
     /// どの段にいても「完了」で `root` へ戻る（`crop` 段だけは確定として振る舞うが、
@@ -174,6 +175,9 @@ final class EditorCropUITests: XCTestCase {
         let crop = app.buttons["切り抜き"]
         XCTAssertTrue(crop.waitForExistence(timeout: 10), "ドックに「切り抜き」が無い")
         crop.tap()
+        let begin = app.buttons["editor.videoCrop.begin"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 10), "切り抜きのパネルに「切り抜く」が無い")
+        begin.tap()
         XCTAssertTrue(app.buttons["editor.crop.confirm"].waitForExistence(timeout: 10),
                       "クロップの段（確定ボタン）に入れていない")
     }

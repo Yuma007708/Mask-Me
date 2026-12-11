@@ -60,6 +60,8 @@ struct VideoTimelineView: View {
     @State var showAudioPicker = false
     /// テキスト入力シート（E3）の提示条件。プレイヘッド位置に新規テキストを置く。
     @State var showTextInputSheet = false
+    /// いま選んでいる道具（既定は「顔」。開いた直後はモザイクを掛けず、選択表示だけ）。
+    @State var videoTool: PhotoTool = .face
     /// 画面比率シートの提示条件。作品全体の設定なので、何も選んでいないときの段から開く。
     @State var showAspectRatioSheet = false
     /// スクロールの見え方（トラック内 x 座標系）。`TimelineScrollContainer` が更新し、
@@ -223,7 +225,11 @@ struct VideoTimelineView: View {
     /// ここ（編集の道具）と画面最下部（モザイクの階層）に段が割れており、
     /// 戻る `‹` は下の段にしか無かったため現在地が読めなかった。
     private var bottomBar: some View {
-        EditorDockView(model: model, rootItems: toolItems)
+        EditorDockView(model: model, rootItems: toolItems, tool: $videoTool,
+                       targetClipID: selectedClipID ?? playheadClipID,
+                       canAddText: canAddTimedItem,
+                       onAddText: { showTextInputSheet = true },
+                       focusItemID: selectionGroupItems.first?.title)
     }
 
     // MARK: - トラック

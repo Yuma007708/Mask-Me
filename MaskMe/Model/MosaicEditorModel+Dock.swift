@@ -175,3 +175,87 @@ extension MosaicEditorModel {
         }
     }
 }
+
+// MARK: - 強度（%）バー
+//
+// 写真ドックの「顔」「背景」が出す 0〜100% の強度。粗さ（ブロック一辺。4〜80）を
+// 画面では % で見せる。**0% はモザイクなし**（効果そのものを切る）。
+extension MosaicEditorModel {
+    /// ブロック一辺の下限・上限（`EditorDockView.blockSizeSlider` と同じ範囲）。
+    static let blockSizeRange: ClosedRange<Float> = 4...80
+
+    static func strengthPercent(forBlockSize size: Float) -> Int {
+        let span = blockSizeRange.upperBound - blockSizeRange.lowerBound
+        let ratio = (size - blockSizeRange.lowerBound) / span
+        return Int((min(max(ratio, 0), 1) * 100).rounded())
+    }
+
+    static func blockSize(forStrengthPercent percent: Int) -> Float {
+        let span = blockSizeRange.upperBound - blockSizeRange.lowerBound
+        return blockSizeRange.lowerBound + Float(min(max(percent, 0), 100)) / 100 * span
+    }
+
+    /// 顔モザイクの強度（%）。切ってあれば 0。
+    public var faceStrengthPercent: Int {
+        faceMosaicOn ? Self.strengthPercent(forBlockSize: faceBlockSize) : 0
+    }
+
+    /// 背景モザイクの強度（%）。切ってあれば 0。
+    public var backgroundStrengthPercent: Int {
+        backgroundMosaicOn ? Self.strengthPercent(forBlockSize: backgroundBlockSize) : 0
+    }
+
+    /// バーのドラッグ中の反映（履歴へは積まない。離したときに `commitStrength()`）。
+    public func setStrengthPercent(_ percent: Int, for tab: EffectTab) {
+        switch tab {
+        case .face:
+            // 動画は「効果が点く前に区間を確保」（区間 0 本は全区間 OFF ＝ 何も描かれない）。
+            if percent > 0, mode == .video, !faceMosaicOn { ensureApplyRangesExist() }
+            faceMosaicOn = percent > 0
+            if percent > 0 { faceBlockSize = Self.blockSize(forStrengthPercent: percent) }
+        case .background:
+            if percent > 0 {
+                if !backgroundMosaicOn {
+                    if mode == .video { ensureApplyRangesExist() }
+                    backgroundMosaicOn = true
+                    // 背景を ON にした時点で（保持中フレームから）マスクを用意する。
+                    recomputeBackgroundMask()
+                }
+                backgroundBlockSize = Self.blockSize(forStrengthPercent: percent)
+            } else {
+                backgroundMosaicOn = false
+            }
+        }
+    }
+
+    /// バーを離したとき。現在の状態を編集履歴に確定する。
+    public func commitStrength() {
+        commitEdit()
+    }
+
+    /// 顔のサムネイル／写真上の顔をタップしたとき。**切ってあった顔モザイクを入れ直してから**
+    /// 選択を切り替える（0% のまま選んでも「隠れない」を作らない）。
+    public func tapPerson(_ ids: [UUID]) {
+        guard !faceMosaicOn else { togglePerson(ids); return }
+        // 切れていた顔モザイクを点ける。このとき**タップした顔は必ず「選択」にする**
+        // （トグルすると、開いた直後に自動選択済みの 1 人を外してしまい隠れない）。
+        if mode == .video { ensureApplyRangesExist() }
+        faceMosaicOn = true
+        let idSet = Set(ids)
+        for (i, face) in detectedFaces.enumerated() where idSet.contains(face.id) {
+            detectedFaces[i].isSelected = true
+        }
+        renderPreview()
+        previewController?.invalidate()
+        commitEdit()
+    }
+
+    /// 背景モザイクの入／切（「なし」「モザイク」の選択肢）。
+    public func setBackgroundMosaic(on: Bool) {
+        guard backgroundMosaicOn != on else { return }
+        if on, mode == .video { ensureApplyRangesExist() }
+        backgroundMosaicOn = on
+        recomputeBackgroundMask()
+        commitEdit()
+    }
+}

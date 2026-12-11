@@ -74,8 +74,14 @@ extension MosaicEditorModel {
     /// 何もしない。動画は AVFoundation 段で既に切られている）。
     public var croppedPreviewImage: UIImage? {
         guard let previewImage else { return nil }
-        guard mode == .photo, cropDraft == nil, !timeline.crop.isFull else { return previewImage }
-        return StillCropRenderer.cropped(previewImage, crop: timeline.crop)
+        return applyingPhotoCrop(to: previewImage)
+    }
+
+    /// 写真のクロップを掛ける**唯一の入口**。表示（`croppedPreviewImage`）も書き出し
+    /// （`photoExportImage()`）もここを通る。切る理由が無ければ入力をそのまま返す。
+    func applyingPhotoCrop(to image: UIImage) -> UIImage {
+        guard mode == .photo, cropDraft == nil, !timeline.crop.isFull else { return image }
+        return StillCropRenderer.cropped(image, crop: timeline.crop)
     }
 
     /// クロップ編集を始める。

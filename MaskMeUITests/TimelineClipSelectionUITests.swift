@@ -62,7 +62,7 @@ final class TimelineClipSelectionUITests: XCTestCase {
         swipeLeftOnClipBand()
         // **「分割」は段に常駐していない。** `VideoTimelineView+Toolbar.selectionToolItems` は
         // `selectedClip != nil` のときだけ `splitItem` を返し、何も選んでいないときの段は
-        // ［モザイク・テキスト・音声・比率・切り抜き・追加］になる。実ユーザーと同じく
+        // ［顔・背景・フィルター・切り抜き・テキスト｜音楽・比率・追加］になる。実ユーザーと同じく
         // 先にクリップを選ぶ（このテストが見たいのは分割**後**のつまみの当たり判定で、
         // 「分割ボタンがどこにあるか」ではない）。
         let bandBeforeSplit = app.otherElements["timeline.clipBand"].frame

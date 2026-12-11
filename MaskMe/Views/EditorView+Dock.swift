@@ -6,7 +6,7 @@ import SwiftUI
 /// 積み上がったため。中身は移設しただけで 1 行も変えていない。
 ///
 /// ここから見えるように、`EditorView` 側の `showPhotoColorGradeSheet` /
-/// `showPhotoTextInputSheet` / `showPhotoRotateBar` は `private` を外してある
+/// `showPhotoTextInputSheet` は `private` を外してある
 /// （`model` / `zoomSession` と同じ理由。`EditorView.swift` の doc 参照）。
 extension EditorView {
     // MARK: - Dock（下段：顔サムネ / 調整バー / タブバー）
@@ -37,79 +37,170 @@ extension EditorView {
         }
     }
 
+    /// 写真の下段: **道具のパネル（1 枚）＋道具の段（1 本）**。
+    /// 選んだ道具のオプションはパネルにだけ出る。パネルの高さは道具で変えない
+    /// （変えると道具を切り替えるたびにプレビューが伸び縮みする）。
     var photoDock: some View {
         VStack(spacing: 0) {
-            // 顔タブ選択時のみ、対象の顔サムネイル列を表示。
-            if model.activeTab == .face {
-                FaceSelectorView(model: model)
-                    .transition(.opacity)
-            }
-
-            // 調整バー：タブ選択中だけ下からスライドして表示。
-            if model.activeTab != nil {
-                adjustmentBar
-                    .transition(.move(edge: .bottom))
-            }
-
-            // 回転（写真モード底上げ 第6段）。`.rotate` タップで出し入れするインラインの帯。
-            if showPhotoRotateBar { PhotoRotateBar(model: model).transition(.move(edge: .bottom)) }
-
-            // 色調補正（写真モード底上げ 第1段）。`EffectTabBar`（顔／背景の ON/OFF 効果）
-            // とは別の道具列として横並びに置く（`PhotoTool` の doc 参照）。
-            // 道具の段は 1 本だけ（`EffectTabBar` の doc: モザイクの対象と加工の道具を
-            // 1 段の横スクロールにまとめてある）。ここに 2 本目を積むと、
-            // プレビューの高さが削られ、道具を探すのに縦方向も見ることになる。
-            EffectTabBar(model: model, showColorGradeSheet: $showPhotoColorGradeSheet,
-                         showTextInputSheet: $showPhotoTextInputSheet,
-                         showRotateBar: $showPhotoRotateBar)
+            photoToolPanel
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.photoPanelHeight)
+            EffectTabBar(model: model, selection: $photoTool)
         }
         .frame(maxWidth: .infinity)
         .background(AppTheme.surfaceDim)
         .clipped()
-        .animation(.easeOut(duration: 0.25), value: model.activeTab)
     }
 
-    var adjustmentBar: some View {
-        HStack(spacing: 10) {
-            Button { model.undo() } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(AppTheme.surface))
+    static var photoPanelHeight: CGFloat { 104 }
+
+    @ViewBuilder
+    private var photoToolPanel: some View {
+        switch photoTool {
+        case .face:
+            VStack(spacing: 10) {
+                // サムネイルだけ（ラベル無し）。タップで既定の強度のモザイクが即かかる。
+                FaceSelectorView(model: model, compact: true)
+                    .padding(.horizontal, 14)
+                StrengthBar(percent: model.faceStrengthPercent,
+                            onChange: { model.setStrengthPercent($0, for: .face) },
+                            onCommit: { model.commitStrength() })
+            }
+        case .background:
+            VStack(spacing: 10) {
+                backgroundChoices
+                StrengthBar(percent: model.backgroundStrengthPercent,
+                            onChange: { model.setStrengthPercent($0, for: .background) },
+                            onCommit: { model.commitStrength() })
+                    .disabled(!model.backgroundMosaicOn)
+                    .opacity(model.backgroundMosaicOn ? 1 : 0.35)
+            }
+        case .colorGrade:
+            colorGradeChips
+        case .crop:
+            HStack(spacing: 20) {
+                PhotoRotateBar(model: model)
+                    .fixedSize()
+                    .background(Color.clear)
+                Button { model.enterDock(.crop) } label: {
+                    Label("切り抜く", systemImage: "crop")
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .background(Capsule().fill(AppTheme.surface))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editor.photoCrop.begin")
+            }
+        case .text:
+            Button { showPhotoTextInputSheet = true } label: {
+                Label("テキスト・ステッカーを追加", systemImage: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 18)
+                    .frame(height: 44)
+                    .background(Capsule().fill(AppTheme.surface))
             }
             .buttonStyle(.plain)
-            .disabled(!model.canUndo)
-            .opacity(model.canUndo ? 1 : 0.35)
-
-            Button { model.redo() } label: {
-                Image(systemName: "arrow.uturn.forward")
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(AppTheme.surface))
-            }
-            .buttonStyle(.plain)
-            .disabled(!model.canRedo)
-            .opacity(model.canRedo ? 1 : 0.35)
-
-            Text("粗さ")
-                .font(.footnote)
-                .foregroundStyle(AppTheme.inkDim)
-
-            Slider(
-                value: Binding(get: { model.activeBlockSize }, set: { model.activeBlockSize = $0 }),
-                in: 4...80
-            )
-
-            Button { model.confirmAdjustment() } label: {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(AppTheme.accent))
-            }
-            .buttonStyle(.plain)
+            .accessibilityIdentifier("editor.photoText.add")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
     }
+
+    /// 背景の選択肢: 「なし」か「モザイク」。説明文は出さない。
+    private var backgroundChoices: some View {
+        HStack(spacing: 10) {
+            choiceChip("なし", isOn: !model.backgroundMosaicOn, id: "off") {
+                model.setBackgroundMosaic(on: false)
+            }
+            choiceChip("モザイク", isOn: model.backgroundMosaicOn, id: "mosaic") {
+                model.setBackgroundMosaic(on: true)
+            }
+        }
+    }
+
+    private func choiceChip(_ title: String, isOn: Bool, id: String,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isOn ? AppTheme.onAccent : AppTheme.ink)
+                .padding(.horizontal, 18)
+                .frame(height: 36)
+                .background(Capsule().fill(isOn ? AppTheme.accent : AppTheme.surface))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("editor.photoBackground.\(id)")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    /// フィルターのプリセット。「詳細」は 4 スライダーのシート（動画側と共通）。
+    private var colorGradeChips: some View {
+        let matching = ColorGradePreset.matching(model.photoEdit.colorGrade)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(ColorGradePreset.allCases, id: \.self) { preset in
+                    choiceChip(preset.displayName, isOn: matching == preset, id: preset.rawValue) {
+                        model.setPhotoColorGrade(preset.grade)
+                    }
+                }
+                Button { showPhotoColorGradeSheet = true } label: {
+                    Label("詳細", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppTheme.ink)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(Capsule().strokeBorder(AppTheme.line))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("editor.photoColorGrade.detail")
+            }
+            .padding(.horizontal, 14)
+        }
+    }
+}
+
+/// 0〜100% の強度バー（0% はモザイクなし）。顔・背景で共有する。
+/// 説明文は付けない（数字だけ）。ドラッグ中は `onChange`、離したときに `onCommit`。
+struct StrengthBar: View {
+    let percent: Int
+    let onChange: (Int) -> Void
+    let onCommit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Slider(
+                value: Binding(get: { Double(percent) }, set: { onChange(Int($0.rounded())) }),
+                in: 0...100,
+                onEditingChanged: { editing in if !editing { onCommit() } }
+            )
+            .tint(AppTheme.accent)
+            .accessibilityIdentifier("editor.strengthBar")
+            Text("\(percent)%")
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(AppTheme.ink)
+                .frame(width: 46, alignment: .trailing)
+                .accessibilityIdentifier("editor.strengthPercent")
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+// MARK: - 写真の共有シート
+
+/// 共有する 1 枚（`sheet(item:)` 用）。
+struct ShareableImage: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+/// システムの共有シート。`ShareLink` はボタンを押した結果として開く用途に向かないため、
+/// 「書き出す → 共有」の選択後に出すここでは UIKit のものを使う。
+struct ActivityView: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -1702,7 +1702,24 @@ public final class MosaicEditorModel: ObservableObject {
     /// `MosaicPreviewController.renderInitialFrame(at:)` が現在位置のフレームを
     /// 1 枚描き直して、この暫定表示を必ず上書きする（`installInitialTimeline` の doc 参照）。
     func renderPreview() {
-        guard let renderer, let tex = sourceTexture, let cache = photoTextOverlayCache else { return }
+        // **編集中の絵には透かしを載せない。** 透かしは書き出し時だけ
+        // （`photoExportImage()` が同じ合成を透かし付きで作り直す）。
+        if let image = renderPhotoImage(forExport: false) { previewImage = image }
+    }
+
+    /// 書き出し（保存・共有）用の写真。**プレビューと同じ合成に、無料プランなら透かしを
+    /// 重ねて**クロップを掛けたもの。保存と共有はここだけを通す（`savePhoto()` / 共有シート）。
+    /// 写真モード以外・描画失敗は nil。
+    public func photoExportImage() -> UIImage? {
+        guard mode == .photo,
+              let image = renderPhotoImage(forExport: true) else { return nil }
+        return applyingPhotoCrop(to: image)
+    }
+
+    /// 写真の絵を 1 枚描く。`forExport` のときだけ、無料プランなら透かしを載せる
+    /// （**透かしの判定源はここだけ**。プレビューは常に透かし無し）。
+    private func renderPhotoImage(forExport: Bool) -> UIImage? {
+        guard let renderer, let tex = sourceTexture, let cache = photoTextOverlayCache else { return nil }
         applyControls(to: renderer)
 
         // 顔モザイク（立体メッシュ）＋手動矩形。
@@ -1744,12 +1761,11 @@ public final class MosaicEditorModel: ObservableObject {
                 backgroundBlockSize: backgroundBlockSize,
                 profileMeshes: faceMosaicOn ? profileMeshes : []
             ),
-            overlay: PhotoRenderPipeline.OverlayInput(cache: cache, needsWatermark: !entitlements.isPro)
+            overlay: PhotoRenderPipeline.OverlayInput(cache: cache, needsWatermark: forExport && !entitlements.isPro)
         )
 
-        if let cg = MetalTextureUtilities.cgImage(from: current) {
-            previewImage = UIImage(cgImage: cg)
-        }
+        guard let cg = MetalTextureUtilities.cgImage(from: current) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     // MARK: - 検出キャッシュ参照
@@ -2287,7 +2303,7 @@ public final class MosaicEditorModel: ObservableObject {
         // 表示（`EditorView+Preview.swift`）と保存はここを共有源にすることで、
         // 「表示だけ切れて保存は全面」の食い違いが構造的に起きない
         // （`MosaicEditorModel+Crop.swift` の doc 参照）。
-        guard let previewImageToSave = croppedPreviewImage else { return }
+        guard let previewImageToSave = photoExportImage() else { return }
         do {
             try await PhotosSaver.save(image: previewImageToSave)
             recents.add(kind: .photo, thumbnail: previewImageToSave)

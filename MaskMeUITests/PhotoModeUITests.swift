@@ -28,55 +28,35 @@ final class PhotoModeUITests: XCTestCase {
         app = nil
     }
 
-    /// 道具列の 5 つが全部あって、**払えば手が届く**こと。
-    ///
-    /// **1 つずつ名前で確かめる。** 個数だけを数えると、別の道具が増えたときに
-    /// 消えた道具を見逃す。
-    ///
-    /// 段は 1 本にまとめてあり、道具は画面幅に収まらない（横スクロールが前提）。
-    /// なので「最初から見えているか」ではなく「払えば届くか」を条件にする
-    /// ——ここを `isHittable` の即判定にすると、右端の道具が必ず落ちる。
-    func test_写真の道具が5つとも払えば押せる() {
-        for tool in ["colorGrade", "crop", "text", "sticker", "rotate"] {
-            let button = reveal(app.buttons["editor.photoTool.\(tool)"], name: tool)
-            XCTAssertTrue(button.isHittable, "払っても道具に手が届かない: \(tool)")
+    /// 道具列は 顔・背景・フィルター・切り抜き・テキスト の 5 つで、**払わなくても全部押せる**こと
+    /// （右端のテキストが画面で見切れない）。1 つずつ名前で確かめる。
+    func test_写真の道具が5つとも払わずに押せる() {
+        for tool in ["face", "background", "colorGrade", "crop", "text"] {
+            let button = app.buttons["editor.photoTool.\(tool)"]
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "道具が無い: \(tool)")
+            XCTAssertTrue(isOnScreen(button), "道具が画面に収まっていない: \(tool)")
+            XCTAssertTrue(button.isHittable, "道具に手が届かない: \(tool)")
         }
     }
 
-    /// モザイクを掛ける対象（顔・背景）のトグルが両方あって押せること。
-    ///
-    /// **こちらは段の先頭に置いてあるので、払わずに見えているはず。**
-    /// アプリの目的そのものの操作が、初手でスクロールを要求されてはいけない。
-    func test_モザイクの対象が2つとも最初から押せる() {
-        for tab in ["face", "background"] {
-            let button = app.buttons["editor.effectTab.\(tab)"]
-            XCTAssertTrue(button.waitForExistence(timeout: 10), "対象が無い: \(tab)")
-            XCTAssertTrue(button.isHittable, "対象が最初から押せない（段の先頭に無い）: \(tab)")
-        }
+    /// 開いた直後は「顔」が選択済みで、強度バー（%表示）が出ていること。
+    func test_開いた直後は顔が選択され強度バーが出る() {
+        let face = app.buttons["editor.photoTool.face"]
+        XCTAssertTrue(face.waitForExistence(timeout: 10))
+        XCTAssertTrue(face.isSelected, "開いた直後に「顔」が選択されていない")
+        XCTAssertTrue(app.sliders["editor.strengthBar"].waitForExistence(timeout: 10),
+                      "顔の強度バーが出ていない")
+        XCTAssertTrue(app.staticTexts["editor.strengthPercent"].exists, "%表示が無い")
     }
 
-    /// 段を左へ払って要素を画面内へ入れる。既に画面内なら何もしない。
-    ///
-    /// **判定に `isHittable` を使わない。** 完全に画面外の要素では
-    /// 「Activation point invalid」で*例外*になり、false が返ってこない
-    /// （＝払う前に落ちるので、スクロールで届くかどうかを永久に確かめられない）。
-    /// 枠が窓の中に入っているかを自分で見て、入ってから初めて `isHittable` を読む。
-    private func reveal(_ element: XCUIElement, name: String,
-                        file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "道具が無い: \(name)",
-                      file: file, line: line)
-        let dock = app.scrollViews["editor.photoDock"]
-        XCTAssertTrue(dock.waitForExistence(timeout: 10), "道具の段が見つからない",
-                      file: file, line: line)
-        var swipes = 0
-        while !isOnScreen(element), swipes < 6 {
-            dock.swipeLeft()
-            swipes += 1
-        }
-        XCTAssertTrue(isOnScreen(element),
-                      "\(swipes) 回払っても道具が画面に入ってこない: \(name)",
-                      file: file, line: line)
-        return element
+    /// 右上は「書き出す」1 つだけ（保存／共有は押した後に選ぶ）。
+    func test_右上は書き出すだけで押すと保存と共有を選べる() {
+        let export = app.buttons["editor.export"]
+        XCTAssertTrue(export.waitForExistence(timeout: 10), "「書き出す」が無い")
+        XCTAssertFalse(app.buttons["共有"].exists, "共有の専用ボタンが残っている")
+        export.tap()
+        XCTAssertTrue(app.buttons["写真に保存"].waitForExistence(timeout: 10), "保存の選択肢が無い")
+        XCTAssertTrue(app.buttons["共有"].exists, "共有の選択肢が無い")
     }
 
     /// 要素の中心が窓の中にあるか。`isHittable` と違って例外を投げない。
@@ -88,22 +68,20 @@ final class PhotoModeUITests: XCTestCase {
             .contains(CGPoint(x: frame.midX, y: frame.midY))
     }
 
-    /// 「顔」を押すと粗さの調整バーが降りてくること（＝タブが効果の ON/OFF を持つ
-    /// トグルとして働いていること）。**押した結果が画面に出るところまで**見る
-    /// ——ボタンの存在だけでは、押しても何も起きない状態を捕まえられない。
-    func test_顔を押すと粗さの調整バーが出る() {
-        let slider = app.sliders.firstMatch
-        XCTAssertFalse(slider.exists, "前提: 押す前は調整バーが出ていないこと")
-
-        app.buttons["editor.effectTab.face"].tap()
-        XCTAssertTrue(slider.waitForExistence(timeout: 10),
-                      "「顔」を押しても粗さの調整バーが出てこない")
+    /// 「背景」を選ぶとパネルが背景の選択肢に替わり、「モザイク」で強度バーが効くこと。
+    func test_背景を選ぶと選択肢が出てモザイクで強度バーが効く() {
+        app.buttons["editor.photoTool.background"].tap()
+        let mosaic = app.buttons["editor.photoBackground.mosaic"]
+        XCTAssertTrue(mosaic.waitForExistence(timeout: 10), "背景の選択肢が出てこない")
+        mosaic.tap()
+        XCTAssertTrue(app.sliders["editor.strengthBar"].isEnabled, "モザイクにしても強度バーが効かない")
     }
 
     /// 「切り抜き」を押すと切り抜きの段へ降り、通常の道具列と入れ替わること。
     /// **入れ替わりまで見る**のは、段が二重に積まれる（両方出る）壊れ方があるため。
     func test_切り抜きを押すと段が入れ替わる() {
         app.buttons["editor.photoTool.crop"].tap()
+        app.buttons["editor.photoCrop.begin"].tap()
         let filter = app.buttons["editor.photoTool.colorGrade"]
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: filter)
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 15), .completed,

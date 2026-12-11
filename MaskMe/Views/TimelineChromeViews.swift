@@ -108,17 +108,27 @@ struct TimelineToolItem: Identifiable {
     let role: Role
     /// 直前に区切り線を入れるか（操作の系統を目で分けるため）。
     let separatorBefore: Bool
+    /// いま選んでいる道具か（5 つの道具の選択表示。実行系のボタンは常に false）。
+    let isSelected: Bool
     let action: () -> Void
 
     var id: String { title }
 
+    /// 直前に区切り線を入れた同じ項目。
+    func withSeparatorBefore() -> TimelineToolItem {
+        TimelineToolItem(title: title, systemImage: systemImage, isEnabled: isEnabled,
+                         role: role, separatorBefore: true, isSelected: isSelected, action: action)
+    }
+
     init(title: String, systemImage: String, isEnabled: Bool, role: Role = .neutral,
-         separatorBefore: Bool = false, action: @escaping () -> Void) {
+         separatorBefore: Bool = false, isSelected: Bool = false,
+         action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
         self.isEnabled = isEnabled
         self.role = role
         self.separatorBefore = separatorBefore
+        self.isSelected = isSelected
         self.action = action
     }
 }
@@ -132,15 +142,33 @@ struct TimelineToolItem: Identifiable {
 /// 画面外の項目が「無い」と受け取られていた（実地検証の指摘）。
 struct TimelineToolbarView: View {
     let items: [TimelineToolItem]
+    /// 先頭へ寄せたい項目（クリップ選択時の操作群の先頭）。選択が解けたら（nil）頭へ戻す。
+    /// 選んだ直後に操作（分割など）が画面の外にあると、「機能が無い」のと同じになるため。
+    var focusItemID: String?
 
     var body: some View {
+        ScrollViewReader { proxy in
+            toolbarScroll
+                .onChange(of: focusItemID) { id in
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        if let id {
+                            proxy.scrollTo(id, anchor: .leading)
+                        } else if let first = items.first {
+                            proxy.scrollTo(first.id, anchor: .leading)
+                        }
+                    }
+                }
+        }
+    }
+
+    private var toolbarScroll: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
                     if item.separatorBefore {
                         Divider().frame(height: 26)
                     }
-                    button(item)
+                    button(item).id(item.id)
                 }
             }
             .padding(.horizontal, 16)
@@ -182,8 +210,12 @@ struct TimelineToolbarView: View {
                     .foregroundStyle(.white)
             }
             .frame(minWidth: 52)
+            .padding(.vertical, 2)
+            .background(item.isSelected ? Color.white.opacity(0.14) : .clear,
+                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(item.isSelected ? .isSelected : [])
         .disabled(!item.isEnabled)
         .opacity(item.isEnabled ? 1 : 0.3)
         .accessibilityLabel(item.title)

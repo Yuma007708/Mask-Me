@@ -139,13 +139,15 @@ final class PhotoRenderPipelineParityTests: XCTestCase {
         let modelURL = appDirectory.appendingPathComponent("Model/MosaicEditorModel.swift")
         let modelText = try XCTUnwrap(try? String(contentsOf: modelURL, encoding: .utf8))
         let strippedModel = strippingComments(modelText)
-        let renderPreviewBody = try XCTUnwrap(extractFunctionBody(named: "renderPreview", in: strippedModel),
-            "renderPreview() が見つからない（MosaicEditorModel.swift の構造が変わった？）")
-        let needsWatermarkLines = renderPreviewBody.split(separator: "\n")
+        // 透かしの判定は `renderPhotoImage(forExport:)` の 1 箇所（プレビューは常に透かし無し、
+        // 書き出しだけ `isPro` で決める）。
+        let renderBody = try XCTUnwrap(extractFunctionBody(named: "renderPhotoImage", in: strippedModel),
+            "renderPhotoImage() が見つからない（MosaicEditorModel.swift の構造が変わった？）")
+        let needsWatermarkLines = renderBody.split(separator: "\n")
             .filter { $0.contains("needsWatermark:") }
-        XCTAssertFalse(needsWatermarkLines.isEmpty, "renderPreview() に needsWatermark: が見つからない")
-        XCTAssertTrue(needsWatermarkLines.allSatisfy { $0.contains("isPro") },
-            "renderPreview() の needsWatermark: が isPro を経由していない: \(needsWatermarkLines)")
+        XCTAssertFalse(needsWatermarkLines.isEmpty, "renderPhotoImage() に needsWatermark: が見つからない")
+        XCTAssertTrue(needsWatermarkLines.allSatisfy { $0.contains("isPro") && $0.contains("forExport") },
+            "renderPhotoImage() の needsWatermark: が forExport && isPro になっていない: \(needsWatermarkLines)")
     }
 
     /// `PhotoRenderPipeline.swift` が `Entitlements` を一切読んでいないこと
@@ -158,24 +160,25 @@ final class PhotoRenderPipelineParityTests: XCTestCase {
             "PhotoRenderPipeline.swift が Entitlements を直接読んでいる（判定点が二重化している）")
     }
 
-    /// 写真モードの共有（`ShareLink`）が `previewImage` だけを使っていること
+    /// 写真モードの共有（書き出す → 共有）が `photoExportImage()` だけを使っていること
     /// （`renderer` / `MTLTexture` / `Compositor` を含んだら、共有のために描画をやり直して
-    /// いる＝原本が渡る経路がある疑い。`savePhoto()` と同じ WYSIWYG 規約）。
+    /// いる＝原本が渡る経路がある疑い。`savePhoto()` と同じ書き出し画像＝モザイク・テキスト・
+    /// （無料プランなら）透かしが焼き込み済みの絵だけを渡す）。
     func testPhotoShareUsesPreviewImageOnly() throws {
         let url = try maskMeDirectory().appendingPathComponent("Views/EditorView.swift")
         let text = try XCTUnwrap(try? String(contentsOf: url, encoding: .utf8))
         let stripped = strippingComments(text)
-        guard let range = stripped.range(of: "ShareLink") else {
-            XCTFail("EditorView.swift に ShareLink が見つからない（写真の共有導線が無い？）")
+        guard let range = stripped.range(of: "ShareableImage(") else {
+            XCTFail("EditorView.swift に共有の入口（ShareableImage）が見つからない（写真の共有導線が無い？）")
             return
         }
         let windowEnd = stripped.index(range.upperBound,
-            offsetBy: 200, limitedBy: stripped.endIndex) ?? stripped.endIndex
+            offsetBy: 40, limitedBy: stripped.endIndex) ?? stripped.endIndex
         let window = stripped[range.lowerBound..<windowEnd]
-        XCTAssertTrue(window.contains("previewImage"), "ShareLink が previewImage を使っていない")
+        XCTAssertTrue(stripped.contains("photoExportImage()"), "共有が photoExportImage() を使っていない")
         for forbidden in ["renderer", "MTLTexture", "Compositor"] {
             XCTAssertFalse(window.contains(forbidden),
-                "ShareLink 周辺に「\(forbidden)」が含まれている（描画をやり直している疑い）")
+                "共有の入口周辺に「\(forbidden)」が含まれている（描画をやり直している疑い）")
         }
     }
 
