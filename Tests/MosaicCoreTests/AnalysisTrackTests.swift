@@ -11,8 +11,8 @@ final class AnalysisTrackTests: XCTestCase {
     func test_frame_returnsNearestWithinTolerance() {
         var track = AnalysisTrack()
         track.insert(AnalysisFrame(faces: [face(x: 0.1)]), at: 1.000)
-        track.insert(AnalysisFrame(faces: [face(x: 0.5)]), at: 1.033)
-        XCTAssertEqual(track.frame(at: 1.030)?.faces, [face(x: 0.5)])
+        track.insert(AnalysisFrame(faces: [face(x: 0.5)]), at: 1.133)
+        XCTAssertEqual(track.frame(at: 1.130)?.faces, [face(x: 0.5)])
         XCTAssertEqual(track.frame(at: 1.010)?.faces, [face(x: 0.1)])
         XCTAssertNil(track.frame(at: 1.2), "解析していない時刻は使わない")
     }
@@ -35,5 +35,27 @@ final class AnalysisTrackTests: XCTestCase {
         let analyzed = [face(x: 0.30)]
         let cached = [face(x: 0.33), face(x: 0.8)]
         XCTAssertEqual(AnalysisTrack.faces(analyzed: analyzed, cached: cached), [face(x: 0.30), face(x: 0.8)])
+    }
+
+    func test_frame_interpolatesBetweenSparseNeighbours() {
+        var track = AnalysisTrack()
+        track.insert(AnalysisFrame(faces: [face(x: 0.1)]), at: 1.0)
+        track.insert(AnalysisFrame(faces: [face(x: 0.16)]), at: 1.066)
+        XCTAssertEqual(track.frame(at: 1.033)?.faces.first?.points.first?.x ?? 0, 0.13, accuracy: 0.001)
+    }
+
+    func test_frame_doesNotInterpolateDifferentFaces() {
+        var track = AnalysisTrack()
+        track.insert(AnalysisFrame(faces: [face(x: 0.1)]), at: 1.0)
+        track.insert(AnalysisFrame(faces: [face(x: 0.7)]), at: 1.066)
+        // 別の場所の顔は混ぜず、両方とも覆う。
+        XCTAssertEqual(track.frame(at: 1.033)?.faces, [face(x: 0.1), face(x: 0.7)])
+    }
+
+    func test_frame_keepsFaceThatExistsOnOnlyOneSide() {
+        var track = AnalysisTrack()
+        track.insert(AnalysisFrame(faces: []), at: 1.0)
+        track.insert(AnalysisFrame(faces: [face(x: 0.3)]), at: 1.066)
+        XCTAssertEqual(track.frame(at: 1.02)?.faces, [face(x: 0.3)])
     }
 }

@@ -73,6 +73,19 @@ extension EditorView {
                     Spacer()
                 }
 
+                // 顔の先行解析の進み具合（下端の細い線）。終わるまでは再生の追従が粗いことを知らせる。
+                if let progress = model.analysisProgress {
+                    VStack {
+                        Spacer()
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                            .tint(.white)
+                            .accessibilityLabel("顔を解析中")
+                            .accessibilityIdentifier("editor.analysisProgress")
+                    }
+                    .allowsHitTesting(false)
+                }
+
                 // 合成の作り直しが長引いているときだけ出す待ち表示。
                 //
                 // 画面比率の変更や素材の追加は composition を丸ごと組み直すため、

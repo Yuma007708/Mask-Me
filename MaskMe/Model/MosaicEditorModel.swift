@@ -872,6 +872,8 @@ public final class MosaicEditorModel: ObservableObject {
     var analysisTracks: [UUID: AnalysisTrack] = [:]
     var analyzedSourceIDs: Set<UUID> = []
     var analysisTask: Task<Void, Never>?
+    /// 先行解析の進み具合（0〜1）。解析していない間は nil。
+    @Published var analysisProgress: Double?
     /// 検出済みフレーム向けの 3D だけの計算が走っている間 `true`（`submitPreviewFrameForProfile`）。
     var profileMeshInFlight = false
 
