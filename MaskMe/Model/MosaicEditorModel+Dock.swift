@@ -23,6 +23,11 @@ extension MosaicEditorModel {
         applyRouteSideEffects(next)
     }
 
+    /// 「モザイク」の画面の「区間を追加」。区間をすべて消したあと、ここから掛け直す。
+    public func addMosaicRange(for tab: EffectTab) {
+        setEffectOn(tab)
+    }
+
     /// 戻る `‹`。1 段上がる。**効果は保つ**（段を閉じることと効果を切ることは別）。
     ///
     /// **`crop` 段だけは例外。** クロップは「取消」と「確定」で戻し先が違うため、

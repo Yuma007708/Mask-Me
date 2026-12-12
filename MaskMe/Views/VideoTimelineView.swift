@@ -79,13 +79,6 @@ struct VideoTimelineView: View {
     /// 再評価され、子のジェスチャが作り直される。`@State` に参照型を入れて**持つだけ**にし、
     /// 購読は追随が要る `TimelineLayerTrackView` にだけ持たせる（`TimelineTrimPreviewRelay` の doc）。
     @State var trimPreviewRelay = TimelineTrimPreviewRelay()
-    /// レイヤー段の縦スクロール量（px）。**時間軸とは無関係**
-    /// （`TimelineLayerScrollMath` の doc 参照）。
-    ///
-    /// **`@State` の Double ではなく、購読しない参照型で持つ。** 値を `@State` にすると、ドラッグの
-    /// 1 イベントごとに（動画の画面全体を組む）この View の body が丸ごと評価し直され、
-    /// 縦スクロールがカクついた。値を読む 2 か所（段の中身・アイコン列）だけが購読する。
-    @State var layerScroll = LayerScrollState()
     /// 「クリップ」ツールを選んでいるか。クリップ・レイヤーを選ぶと自動で true になり、
     /// 選択が外れると false に戻る（`onChange(of: model.timelineSelection)`）。
     /// 顔・背景など他のツールへはツールバーからいつでも切り替えられる。
@@ -268,25 +261,9 @@ struct VideoTimelineView: View {
                 model.isTimelineScrubbing = $0
             },
             content: { trackStack })
-        // レイヤー段のアイコン列も**スクロールしない層**（`TimelineLayerRailView` の doc）。
-        // 一番下＝レイヤー領域なので `bottomLeading` で段と行が揃う。
-        .overlay(alignment: .bottomLeading) {
-            LayerRailHost(
-                kinds: TimelineLayerRowKind.allCases,
-                scrollState: layerScroll,
-                visibleHeight: TimelineMetrics.layerViewportHeight,
-                selectedKind: nil,
-                onSelect: { kind in
-                    // 中身が未実装の段は押しても何もしない（`isImplemented`）。
-                    guard kind.isImplemented else { return }
-                    model.enterDock(.face)
-                })
-        }
         // プレイヘッドは**スクロールしない層**に置き、可視領域の中央へ固定する
         // （`TimelinePlayheadView` の doc）。中身の側に置くと、シークとスクロールの
         // 1 フレームのずれがそのまま線の震えになる。
-        //
-        // **アイコン列より後に重ねる**（線が列に隠れない）。
         .overlay(alignment: .top) { TimelinePlayheadView(stackHeight: stackHeight) }
         .overlay(alignment: .topLeading) { zoomCornerButtons }
         .overlay(alignment: .topTrailing) { addMediaCornerButton }
@@ -295,7 +272,7 @@ struct VideoTimelineView: View {
     /// 積んだトラックの高さ。継ぎ目が無いときは継ぎ目レーンが畳まれるので
     /// 目盛り帯とクリップ帯が隣り合う（`TimelineMetrics.jointLaneHeight(hasJoints:)`）。
     private var stackHeight: CGFloat {
-        TimelineMetrics.stackHeight(hasJoints: !jointLayouts.isEmpty)
+        TimelineMetrics.stackHeight(hasJoints: !jointLayouts.isEmpty, layerHeight: layerRowsHeight)
     }
 
     /// スクロールする中身（目盛り・継ぎ目・クリップ帯・適用区間を同じ x 座標系で積む）。
@@ -327,7 +304,7 @@ struct VideoTimelineView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("timeline.clipBand")
             }
-            layerViewport
+            layerRows
         }
     }
 

@@ -87,19 +87,7 @@ extension MosaicPreviewController {
         let timeSec = actualItemTime.isValid ? actualItemTime.seconds : currentTime.seconds
         // クリップ境界を跨いだフレームでは時系列状態をリセットする（S4）。
         resetTimeSeriesStateIfClipChanged(at: timeSec, model: model)
-        // 事前スキャン廃止: 再生・シークで表示中のこのフレームに顔検出を相乗りさせ、
-        // detectionCache を埋める。表示スレッドを塞がないよう、検出すべきときだけ
-        // 縮小 CGImage を作ってモデルへ渡す（モデル側でバックグラウンド検出）。
-        if model.shouldDetectPreviewFrame(at: timeSec),
-           let detImage = detectionCGImage(from: pixelBuffer) {
-            // 署名（人物同定）だけは原寸から測る。縮小画像から測ると
-            // `FaceSignatureQuality.minimumFacePixelWidth` で実素材が軒並み落ちる
-            // （submitPreviewFrameForDetection の doc に実測値）。
-            // クロージャなので**署名を測るフレームだけ**原寸変換が走る。
-            model.submitPreviewFrameForDetection(detImage, at: timeSec) { [weak self] in
-                self?.signatureCGImage(from: pixelBuffer)
-            }
-        }
+        submitDetectionIfNeeded(pixelBuffer, at: timeSec, model: model)
         // モザイク適用区間ゲート（S10）。素材アンカーを持たない効果——手動矩形と
         // 背景モザイク——は「この合成時刻に映っている素材のどれかが区間内か」で決める
         // （エクスポートと同じ `MosaicApplyGate.isActive(ranges:mapping:compositionTime:)`）。
@@ -109,6 +97,9 @@ extension MosaicPreviewController {
         // 別の時刻を渡すと境界フレームでモザイクの ON/OFF が 1 フレームずれる。
         let mosaicActive = model.isMosaicActive(atComposition: timeSec)
         let landmarks = landmarksForRendering(at: timeSec, model: model)
+        #if DEBUG
+        geometryProbe?(timeSec, landmarks, mosaicActive ? model.profileMeshesForRendering(at: timeSec) : [])
+        #endif
         // 手動矩形は顔とは独立に ON/OFF する（`objectMosaicOn`）。
         // 解像度は（縮小後の）実テクスチャに合わせる（フルサイズだと 720px 縮小時に位置がずれる）。
         // 物体マスクは適用区間ゲートを `objectMaskPlacements(atComposition:)` の中で
@@ -214,6 +205,26 @@ extension MosaicPreviewController {
         #else
         return texture
         #endif
+    }
+
+    private func submitDetectionIfNeeded(_ pixelBuffer: CVPixelBuffer, at timeSec: Double,
+                                         model: MosaicEditorModel) {
+        // 事前スキャン廃止: 再生・シークで表示中のこのフレームに顔検出を相乗りさせ、
+        // detectionCache を埋める。表示スレッドを塞がないよう、検出すべきときだけ
+        // 縮小 CGImage を作ってモデルへ渡す（モデル側でバックグラウンド検出）。
+        if model.shouldDetectPreviewFrame(at: timeSec),
+           let detImage = detectionCGImage(from: pixelBuffer) {
+            // 署名（人物同定）だけは原寸から測る。縮小画像から測ると
+            // `FaceSignatureQuality.minimumFacePixelWidth` で実素材が軒並み落ちる
+            // （submitPreviewFrameForDetection の doc に実測値）。
+            // クロージャなので**署名を測るフレームだけ**原寸変換が走る。
+            model.submitPreviewFrameForDetection(detImage, at: timeSec) { [weak self] in
+                self?.signatureCGImage(from: pixelBuffer)
+            }
+        } else if model.shouldBuildProfileMeshes(at: timeSec),
+                  let detImage = detectionCGImage(from: pixelBuffer) {
+            model.submitPreviewFrameForProfile(detImage, at: timeSec)
+        }
     }
 
     /// 描画に使う顔ランドマーク（合成フレーム基準）を返す。

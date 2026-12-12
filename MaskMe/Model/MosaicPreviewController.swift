@@ -36,6 +36,10 @@ final class MosaicPreviewController {
     /// 直前に描画したフレームが属するクリップ。境界跨ぎの時系列リセット判定に使う
     /// （`resetTimeSeriesStateIfClipChanged` 参照）。シーク・item 差し替えで nil に戻す。
     var lastRenderedClipID: UUID?
+    #if DEBUG
+    /// 診断用: 描くたびに（合成時刻, 顔メッシュ, 横顔 3D）を渡す（`DiagJitterTests`）。
+    var geometryProbe: ((Double, [FaceLandmarkSet], [ProfileMeshFrame]) -> Void)?
+    #endif
     /// 直前のフレームがトランジションの重なり区間だったか（S8）。
     /// 重なり中は EMA を素通しにし、抜けた最初のフレームで状態を捨てる。
     var wasInTransition = false

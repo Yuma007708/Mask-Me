@@ -82,4 +82,33 @@ final class EditorSelectionFlowUITests: XCTestCase {
         shot("05_filter")
         XCTAssertTrue(app.buttons["書き出す"].exists, "書き出すが見つからない")
     }
+
+    /// 帯の下は細いモザイクの帯だけ（空の音声・文字の段は出さない）。区間を消したら
+    /// 「モザイク」の画面の「区間を追加」で掛け直せる。
+    func test_mosaicBand_canBeDeletedAndAddedAgain() {
+        XCTAssertFalse(app.otherElements["timeline.audioTrack"].exists, "空の音声の段が出ている")
+        XCTAssertFalse(app.otherElements["timeline.textTrack"].exists, "空の文字の段が出ている")
+        app.buttons["モザイク"].tap()
+        let add = app.buttons["editor.addMosaicRange"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "区間が無いのに「区間を追加」が出ない")
+        shot("06_mosaicNoRange")
+        add.tap()
+        let span = app.descendants(matching: .any).matching(identifier: "timeline.applySpan").firstMatch
+        XCTAssertTrue(span.waitForExistence(timeout: 15), "追加しても帯が出ない")
+        XCTAssertFalse(add.exists, "区間があるのに追加ボタンが残っている")
+        shot("07_mosaicBand")
+
+        // 帯を選んで削除 → 追加ボタンが戻る。
+        tap(x: app.windows.firstMatch.frame.midX + 40, y: span.frame.midY)
+        shot("08_bandSelected")
+        let delete = app.buttons["削除"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "帯を選んでも削除が出ない buttons=\(buttonTitles())")
+        delete.tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 10), "消したのに「区間を追加」が戻らない")
+
+        // テキストを足すと文字の段が出る。
+        let backs = app.buttons.matching(identifier: "戻る").allElementsBoundByIndex
+        backs.max { $0.frame.minY < $1.frame.minY }?.tap()
+        shot("09_rootToolbar")
+    }
 }

@@ -1286,7 +1286,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 cachedLandmarkSets = filterToSelected(detected, targets: frame.selectedFaceTargets,
                                                       signatures: [])
             }
-            profileMeshes = makeProfileMeshes(in: frame.sourceBuffer, excluding: knownFaces)
+            profileMeshes = makeProfileMeshes(
+                in: frame.sourceBuffer,
+                excluding: ProfileMeshSelector.facesToExclude(from: knownFaces, selected: cachedLandmarkSets))
             // 描画直前の EMA。検出更新のタイミング（= 位置が変わりうる瞬間）にだけかける。
             cachedLandmarkSets = landmarkSmoother.smooth(cachedLandmarkSets)
         } else {
@@ -1425,10 +1427,10 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         guard let cg = ciContext.createCGImage(resized, from: resized.extent) else { return [] }
         let image = UIImage(cgImage: cg)
         let (w, h) = (Float(cg.width), Float(cg.height))
-        return landmarker.profileCandidateBoxes(
-            in: image, excluding: ProfileMeshSelector.facesToExclude(from: known)).flatMap { box -> [ProfileMeshFrame] in
+        return landmarker.profileCandidateBoxes(in: image, excluding: known).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = landmarker.profileSkinMask(in: image, around: box)
+            guard ProfileMeshSelector.isFaceCandidate(mask: skin, pixelBox: pixelBox) else { return [] }
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
         }
     }

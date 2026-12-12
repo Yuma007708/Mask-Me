@@ -8,13 +8,10 @@ import XCTest
 /// | 指の動き | 起きてほしいこと |
 /// |---|---|
 /// | 横へ引く | 区間が動く |
-/// | 縦へ払う | 段が送られる（下の段が見える） |
+/// | 縦へ払う | 何も起きない（区間は動かない） |
 /// | 端のつまみを引く | 区間が伸縮する（移動ではない） |
 ///
-/// 区間本体のドラッグは段の上のタッチを丸ごと先取りするため、縦方向は
-/// **自前で段送りへ中継**している（`TimelineLayerTrackView.moveGesture`）。
-/// 中継が外れると「モザイクの段の上でだけ下の段へ行けない」という、
-/// 段が 3 つ以上ある構成でしか出ない詰み方をする。
+/// 区間本体のドラッグは横に確定したときだけ区間を動かす（`TimelineLayerTrackView.moveGesture`）。
 ///
 /// 前提: `-uiTestSeedVideo` 付きで起動すると合成した 10 秒の動画で編集画面へ直行する。
 final class TimelineSpanDragUITests: XCTestCase {
@@ -96,27 +93,7 @@ final class TimelineSpanDragUITests: XCTestCase {
                           "区間を動かしたら再生位置まで動いた（当て板が効いていない）")
     }
 
-    // MARK: - 縦へ払ったときに段送りが効く
-
-    /// **区間の上を縦に払っても段送りが効く。**
-    ///
-    /// 区間本体のドラッグが縦のタッチまで食うと、モザイクの段の上でだけ
-    /// 下の段（音声・テキスト）へ行けなくなる。段の可視高は 2 段ぶんしかないので、
-    /// これが壊れると 3 段目に永久に到達できない。
-    func test_verticalSwipeOnSpan_scrollsLayerStack() {
-        selectFirstSpan()
-        let target = app.descendants(matching: .any)
-            .matching(identifier: "timeline.layer.text.empty").firstMatch
-        XCTAssertTrue(target.waitForExistence(timeout: 10), "テキストの段が見つからない")
-
-        let before = target.frame.minY
-        dragVertically(on: spanFrame(), dy: -60)
-        let after = target.frame.minY
-
-        XCTAssertGreaterThan(before - after, Self.movedThreshold,
-                             "区間の上を縦に払っても段が送られない"
-                             + "（移動ジェスチャが縦のタッチを食っている） before=\(before) after=\(after)")
-    }
+    // MARK: - 縦へ払っても区間は動かない
 
     /// 縦に払ったときは区間が横へ動かない（軸の確定が効いている）。
     func test_verticalSwipeOnSpan_doesNotMoveSpan() {

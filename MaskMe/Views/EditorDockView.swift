@@ -455,6 +455,7 @@ extension EditorDockView {
                 onChange: { model.setStrengthPercent($0, for: tool == .background ? .background : .face) },
                 onCommit: { model.commitStrength() })
         }
+        .overlay(alignment: .topTrailing) { AddMosaicRangeButton(model: model, tool: tool) }
     }
 
     /// フィルター: プリセットのチップ列（＋詳細）。対象は選択中のクリップ、無ければプレイヘッド直下。

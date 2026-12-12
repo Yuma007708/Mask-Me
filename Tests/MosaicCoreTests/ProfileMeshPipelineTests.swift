@@ -52,6 +52,24 @@ final class ProfileMeshPipelineTests: XCTestCase {
         XCTAssertFalse(excluded.contains(where: { $0.points[1].x == turned.points[1].x }))
     }
 
+    /// 顔の肌がほとんど無い候補（胸・腹を顔と誤検出した枠）には 3D メッシュを出さない。
+    func test_candidateWithoutFaceSkin_isRejected() {
+        // 左半分だけが顔の肌の 100×100 マスク。
+        let bytes = (0..<10_000).map { UInt8($0 % 100 < 50 ? 1 : 0) }
+        let mask = ProfileSkinMask(bytes: bytes, width: 100, height: 100, originX: 0, originY: 0)
+        XCTAssertTrue(ProfileMeshSelector.isFaceCandidate(mask: mask, pixelBox: [0, 0, 100, 100]))
+        XCTAssertFalse(ProfileMeshSelector.isFaceCandidate(mask: mask, pixelBox: [60, 0, 100, 100]))
+        XCTAssertTrue(ProfileMeshSelector.isFaceCandidate(mask: nil, pixelBox: [60, 0, 100, 100]),
+                      "肌判定が使えないときは覆う側に倒す")
+    }
+
+    /// 顔の選択から外した顔は、横を向いていても 3D で覆い直さない。
+    func test_unselectedTurnedFace_staysExcluded() {
+        let turned = landmarks(nose: 0.67)
+        XCTAssertEqual(ProfileMeshSelector.facesToExclude(from: [turned], selected: []).count, 1)
+        XCTAssertEqual(ProfileMeshSelector.facesToExclude(from: [turned], selected: [turned]).count, 0)
+    }
+
     func test_feature_isOffByDefault() {
         let saved = UserDefaults.standard.object(forKey: ProfileMeshFeature.defaultsKey)
         defer { UserDefaults.standard.set(saved, forKey: ProfileMeshFeature.defaultsKey) }

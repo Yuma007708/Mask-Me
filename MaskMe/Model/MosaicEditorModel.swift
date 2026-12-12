@@ -844,7 +844,8 @@ public final class MosaicEditorModel: ObservableObject {
     /// 478 点が外れた顔の 3D メッシュを作る共通部（写真・ライブプレビュー）。`faces` は**選択で絞る前**の顔。
     /// 呼び出し側のスレッド制約: `scanner` はそのスレッド（検出キュー等）で使ってよいものを渡す。
     nonisolated static func profileMeshes(
-        scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet]
+        scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet],
+        unselected: [FaceLandmarkSet] = []
     ) -> [ProfileMeshFrame] {
         guard let service = ProfileMeshResources.service, let cg = image.cgImage else { return [] }
         #if DEBUG
@@ -856,9 +857,10 @@ public final class MosaicEditorModel: ObservableObject {
         #endif
         let (w, h) = (Float(cg.width), Float(cg.height))
         return scanner.profileCandidateBoxes(
-            in: image, excluding: ProfileMeshSelector.facesToExclude(from: faces)).flatMap { box -> [ProfileMeshFrame] in
+            in: image, excluding: ProfileMeshSelector.facesToExclude(from: faces) + unselected).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = scanner.profileSkinMask(in: image, around: box)
+            guard ProfileMeshSelector.isFaceCandidate(mask: skin, pixelBox: pixelBox) else { return [] }
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
         }
     }
@@ -866,9 +868,14 @@ public final class MosaicEditorModel: ObservableObject {
     /// ライブプレビュー用: 直近のライブ検出に付けて作った 3D メッシュ（合成時刻つき）。
     /// 表示は `profileMeshesForRendering(at:)` が鮮度を見て返す（シークで古い絵が残らないように）。
     var liveProfileMeshes: (time: Double, meshes: [ProfileMeshFrame])?
+    /// 検出済みフレーム向けの 3D だけの計算が走っている間 `true`（`submitPreviewFrameForProfile`）。
+    var profileMeshInFlight = false
 
     /// 合成時刻 `t` のプレビューに重ねる横顔メッシュ。作った時刻から 0.35 秒以内のものだけ。
     func profileMeshesForRendering(at t: Double) -> [ProfileMeshFrame] {
+        // 再生中は載せない。3D は検出のたびに独立に当てはめるので、出たり消えたりして
+        // モザイクが跳ねる（実測: 95% 点の移動量が 11px → 72px）。停止・シーク中と書き出しで使う。
+        guard !isPlaying else { return [] }
         guard faceMosaicOn, let live = liveProfileMeshes, abs(live.time - t) <= 0.35 else { return [] }
         return live.meshes
     }

@@ -35,145 +35,50 @@ extension VideoTimelineView {
             })
     }
 
-    /// レイヤー段の器（モザイク・音声・テキスト…）。
-    ///
-    /// **高さは段数によらず固定**（`TimelineMetrics.layerViewportHeight`）で、
-    /// はみ出したぶんは縦スクロールで辿る。段が増えるたびに背が伸びると、
-    /// そのぶん必ずプレビューが縮む——それを避けるための器である。
-    ///
-    /// 動画クリップの段はこの中に**入れない**（VLLO と同じで常に見えている）。
-    var layerViewport: some View {
+    /// クリップ帯の下の段。**モザイクの細い帯は常に、音声・文字の段は中身があるときだけ**出す。
+    /// 追加は下のツールバー（音声を追加・テキスト）と「モザイク」の画面から。
+    var layerRows: some View {
         VStack(spacing: TimelineMetrics.trackSpacing) {
-            ForEach(TimelineLayerRowKind.allCases) { kind in
-                layerRow(kind)
-            }
-        }
-        .modifier(LayerScrollOffsetModifier(state: layerScroll))
-        .frame(width: contentWidth, height: TimelineMetrics.layerViewportHeight,
-               alignment: .top)
-        .clipped()
-        // 段の上での縦ドラッグは一覧の上下送り。**横スクロール（＝シーク）は
-        // 押した時点で止める**（`blocksTimelinePan`）ので、縦に払ったつもりが
-        // シークになることはない。
-        .blocksTimelinePan(autoScroll)
-        // **`.highPriorityGesture` にしてはいけない。**
-        //
-        // `highPriorityGesture` は名前のとおり「そのジェスチャを優先する」修飾で、
-        // **親に付けると子のジェスチャより先に成立する**（深い方が勝つ、ではない）。
-        // ここを高優先度にしていた間、段の上のドラッグはすべてこの段送りが先に取り、
-        // 子（区間の移動・端つまみの伸縮）へは一切届いていなかった。
-        // この段送りは `|dy| > |dx|` のときしか何もしないので、**横方向のドラッグは
-        // 取られたまま捨てられる** ＝「つまみを掴んでも長さが変わらない」
-        // 「帯を掴んでも動かない」という無言の失敗になる（実機・実機 UI テストで確認）。
-        //
-        // 通常の `.gesture` なら子が先に取り、子が取らなかったタッチだけがここへ来る。
-        // 横スクロール（＝シーク）との競合は上の `blocksTimelinePan` が押下時点で
-        // 止めているので、優先度を下げてもシークに漏れることはない。
-        .gesture(layerScrollGesture)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("timeline.layerStack")
-    }
-
-    @ViewBuilder
-    func layerRow(_ kind: TimelineLayerRowKind) -> some View {
-        switch kind {
-        case .mosaic:
-            if applySpans.isEmpty {
-                // 区間 0 本＝まだ掛けていない。空段として「置ける場所」を見せる
-                // （新規編集でレイヤーを出さない仕様の受け皿。押すと顔モザイクが入る）。
-                TimelineEmptyLayerRow(kind: .mosaic, width: contentWidth) {
-                    // 顔モザイクの段へ入る。**入った時点で区間が確保される**
-                    // （`applyRouteSideEffects` → `setEffectOn` → `ensureApplyRangesExist`）
-                    // ので、この段はタップした直後に中身のある帯へ変わる。
-                    model.enterDock(.face)
-                }
-            } else {
-                TimelineLayerTrackView(
-                    geometry: geometry, spans: applySpans, totalDuration: totalDuration,
-                    layouts: clipLayouts, playheadTime: playheadTime,
-                    trimPreviewRelay: trimPreviewRelay,
-                    selectedRangeID: rangeSelection, onCommit: commit,
-                    onVerticalDrag: updateLayerScroll(translationHeight:),
-                    onVerticalDragEnded: endLayerScrollDrag)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("timeline.applyTrack")
-            }
-        case .audio:
-            if audioSpans.isEmpty {
-                // 空段を押したら音楽ファイルを選ぶ（`.mosaic` と同じ「押せば置ける」）。
-                TimelineEmptyLayerRow(kind: .audio, width: contentWidth) {
-                    showAudioPicker = true
-                }
-            } else {
-                TimelineLayerTrackView(
-                    geometry: geometry, spans: audioSpans, totalDuration: totalDuration,
-                    layouts: clipLayouts, playheadTime: playheadTime,
-                    trimPreviewRelay: trimPreviewRelay,
-                    selectedRangeID: layerSelection(for: .audio), onCommit: commit,
-                    onVerticalDrag: updateLayerScroll(translationHeight:),
-                    onVerticalDragEnded: endLayerScrollDrag)
+            layerTrack(applySpans, selection: rangeSelection,
+                       rowHeight: TimelineMetrics.mosaicRowHeight,
+                       barHeight: TimelineMetrics.mosaicBarHeight)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("timeline.applyTrack")
+            if !audioSpans.isEmpty {
+                layerTrack(audioSpans, selection: layerSelection(for: .audio))
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("timeline.audioTrack")
             }
-        case .text:
-            if textSpans.isEmpty {
-                // 空段を押したらテキストを入力する（`.mosaic` / `.audio` と同じ「押せば置ける」）。
-                TimelineEmptyLayerRow(kind: .text, width: contentWidth) {
-                    showTextInputSheet = true
-                }
-            } else {
-                TimelineLayerTrackView(
-                    geometry: geometry, spans: textSpans, totalDuration: totalDuration,
-                    layouts: clipLayouts, playheadTime: playheadTime,
-                    trimPreviewRelay: trimPreviewRelay,
-                    selectedRangeID: layerSelection(for: .text), onCommit: commit,
-                    onVerticalDrag: updateLayerScroll(translationHeight:),
-                    onVerticalDragEnded: endLayerScrollDrag,
-                    // 帯のラベルを「テキスト」「ステッカー」へ出し分けるための材料
-                    // （`TimelineLayerTrackView.textItems` の doc 参照）。
-                    textItems: model.timeline.textItems)
+            if !textSpans.isEmpty {
+                // 帯のラベルを「テキスト」「ステッカー」へ出し分けるために `textItems` を渡す。
+                layerTrack(textSpans, selection: layerSelection(for: .text), textItems: model.timeline.textItems)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("timeline.textTrack")
             }
         }
+        .frame(width: contentWidth, height: layerRowsHeight, alignment: .top)
+        // 段の上のドラッグは区間の編集用。横スクロール（＝シーク）は押した時点で止める。
+        .blocksTimelinePan(autoScroll)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("timeline.layerStack")
     }
 
-    /// 段の縦送り。慣性もラバーバンドも付けない（`TimelineLayerScrollMath` の doc）。
-    var layerScrollGesture: some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                // 横に払っているなら段を動かさない（シークの邪魔をしない）。
-                guard abs(value.translation.height) > abs(value.translation.width) else { return }
-                updateLayerScroll(translationHeight: value.translation.height)
-            }
-            .onEnded { _ in endLayerScrollDrag() }
+    var layerRowsHeight: CGFloat {
+        TimelineMetrics.layerRowsHeight(extraRows: (audioSpans.isEmpty ? 0 : 1) + (textSpans.isEmpty ? 0 : 1))
     }
 
-    /// 段の縦送りの実体（`layerScrollGesture` と `TimelineLayerTrackView` の本体ドラッグの
-    /// 両方から呼ぶ）。
-    ///
-    /// モザイク段の上で始まった本体ドラッグ（区間の移動）は `TimelineLayerTrackView` 自身が
-    /// `.highPriorityGesture` で先取りするため（端ハンドルと同じ配線。doc 参照）、
-    /// 祖先の `layerScrollGesture` はその領域のタッチを一切受け取れない。縦方向に確定した
-    /// ときだけこの関数へ中継してもらうことで、段送りの見え方を 1 箇所（この関数と
-    /// `TimelineLayerScrollMath`）に保ったまま、モザイク段の上でも縦送りを効かせる。
-    func updateLayerScroll(translationHeight: CGFloat) {
-        layerScroll.offset = TimelineLayerScrollMath.clampedOffset(
-            layerScroll.dragBase - Double(translationHeight),
-            viewport: layerViewportMetrics)
-    }
-
-    /// 段の縦送りドラッグの確定（次のドラッグの基準点を更新するだけ）。
-    func endLayerScrollDrag() {
-        layerScroll.dragBase = layerScroll.offset
-    }
-
-    var layerViewportMetrics: TimelineLayerViewport {
-        TimelineLayerViewport(
-            contentHeight: TimelineLayerScrollMath.contentHeight(
-                rowHeights: TimelineLayerRowKind.allCases.map { _ in Double(TimelineMetrics.layerRowHeight) },
-                spacing: Double(TimelineMetrics.trackSpacing)),
-            visibleHeight: Double(TimelineMetrics.layerViewportHeight))
+    private func layerTrack(
+        _ spans: [TimelineApplySpan], selection: Binding<UUID?>,
+        rowHeight: CGFloat = TimelineMetrics.applyTrackHeight,
+        barHeight: CGFloat = TimelineMetrics.applyTrackHeight,
+        textItems: [TextItem] = []
+    ) -> some View {
+        TimelineLayerTrackView(
+            geometry: geometry, spans: spans, totalDuration: totalDuration,
+            layouts: clipLayouts, playheadTime: playheadTime,
+            trimPreviewRelay: trimPreviewRelay,
+            selectedRangeID: selection, onCommit: commit,
+            textItems: textItems, rowHeight: rowHeight, barHeight: barHeight)
     }
 
     // MARK: - レイヤー段の確定（`VideoTimelineView.commit(_:)` から呼ばれる）
@@ -256,37 +161,5 @@ extension VideoTimelineView {
                                                   mapping: model.mapping,
                                                   photoSourceIDs: model.timeline.photoSourceIDs)
         rangeSelection.wrappedValue = spans.first { time >= $0.start && time < $0.end }?.rangeID
-    }
-}
-
-/// レイヤー段の縦スクロール量。**購読する側だけが再描画される**ように参照型で持つ
-/// （`VideoTimelineView.layerScroll` の doc）。
-final class LayerScrollState: ObservableObject {
-    @Published var offset: Double = 0
-    /// 縦ドラッグ開始時の `offset`（1 回のドラッグ中の基準）。描画に関係しないので購読させない。
-    var dragBase: Double = 0
-}
-
-/// 段の中身を縦スクロール量だけずらす。ここだけがスクロール量を購読する。
-struct LayerScrollOffsetModifier: ViewModifier {
-    @ObservedObject var state: LayerScrollState
-
-    func body(content: Content) -> some View {
-        content.offset(y: -state.offset)
-    }
-}
-
-/// アイコン列。スクロール量の購読をこの小さな View に閉じ込める。
-struct LayerRailHost: View {
-    let kinds: [TimelineLayerRowKind]
-    @ObservedObject var scrollState: LayerScrollState
-    let visibleHeight: CGFloat
-    let selectedKind: TimelineLayerRowKind?
-    let onSelect: (TimelineLayerRowKind) -> Void
-
-    var body: some View {
-        TimelineLayerRailView(kinds: kinds, scrollOffset: scrollState.offset,
-                              visibleHeight: visibleHeight, selectedKind: selectedKind,
-                              onSelect: onSelect)
     }
 }

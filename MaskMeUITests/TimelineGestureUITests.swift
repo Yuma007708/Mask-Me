@@ -147,9 +147,7 @@ final class TimelineGestureUITests: XCTestCase {
     /// レイヤー段（エフェクト・音声・テキスト）は操作面から外してある
     /// （当て板が効いていること）。
     ///
-    /// **空の段でも同じ**でなければならない。新規編集はモザイク区間 0 本で始まる
-    /// ので、種の素材で見えているのは「+ エフェクトを追加」の空段である。
-    /// 当て板を中身のある帯にだけ付けると、空段を払った瞬間だけシークする。
+    /// **区間が無くても同じ**。当て板を中身のある帯にだけ付けると、空の段を払った瞬間だけシークする。
     func test_swipeOnLayerStack_doesNotSeek() {
         let before = currentTime()
         swipeLeft(on: Track.layerStack)

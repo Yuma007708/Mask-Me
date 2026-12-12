@@ -310,7 +310,7 @@ public final class MediaPipeFaceLandmarkerAdapter: FaceLandmarking {
         // 同一顔の重複を最終段で間引く。MP 本体（numFaces=5）が曖昧な被写体に対して
         // 同じ顔へ複数のメッシュを返すことがあり、augment の early return 経路では
         // 補助検出器側の除去も効かないため、全経路が通る return 直前で潰す。
-        return deduplicated(result)
+        return droppingSkinlessFaces(deduplicated(result), in: image)
     }
 
     // フェーズ2でこのファイルに本格的に手を入れる際に解消する予定の構造的負債
@@ -401,7 +401,7 @@ public final class MediaPipeFaceLandmarkerAdapter: FaceLandmarking {
         }
         recordSource(source)
         // ROI / lowConf / tiled / flow 経路の合流後にもう一度だけ重複を潰す。
-        return deduplicated(result)
+        return droppingSkinlessFaces(deduplicated(result), in: image)
     }
 
     /// 最終採用直前の体誤フィット検証。棄却された候補に対応する track だけを外科的に
@@ -649,7 +649,8 @@ public final class MediaPipeFaceLandmarkerAdapter: FaceLandmarking {
         }
         recordSource(source)
         // ROI / lowConf / flow 経路の合流後にもう一度だけ重複を潰す。
-        return LiveDetectionResult(faces: deduplicated(result), bridgedByFlow: bridgedByFlow)
+        return LiveDetectionResult(faces: droppingSkinlessFaces(deduplicated(result), in: image),
+                                   bridgedByFlow: bridgedByFlow)
     }
 
     /// トラックの正規化bboxが、フローブリッジしてよい「顔として妥当な」範囲か。
@@ -1345,7 +1346,8 @@ public final class MediaPipeFaceLandmarkerAdapter: FaceLandmarking {
 
         var extras: [FaceLandmarkSet] = []
         for box in novelBoxes {
-            if let cropped = cropImage(image, normalizedRect: box),
+            if looksLikeFace(box, in: image),
+               let cropped = cropImage(image, normalizedRect: box),
                let mpImage = try? MPImage(uiImage: upscaledIfSmall(cropped)),
                let result = try? cropLandmarker.detect(image: mpImage),
                let face = result.faceLandmarks.first {

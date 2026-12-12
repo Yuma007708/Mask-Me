@@ -94,6 +94,10 @@ public enum ProfileMeshResources {
         directory?.appendingPathComponent("selfie_multiclass_256x256.tflite")
     }
 
+    /// 3D が使える状態か。**モデルは読み込まない**（初回の `service` は Core ML の読み込みで長く塞ぐので、
+    /// メインスレッドからはこちらで判定する）。
+    public static var isAvailable: Bool { ProfileMeshFeature.isActive && directory != nil }
+
     /// 読み込み済みの入口。フラグが立っていない・OS 非対応・資源なしなら `nil`（従来経路）。
     public static var service: ProfileFaceService? {
         // フラグは呼ぶたびに見る（読み込み結果だけを使い回す。フラグ OFF の最初の呼び出しで nil を覚えない）。
