@@ -333,7 +333,7 @@ final class TimelineGestureUITests: XCTestCase {
         openFaceTab()
         app.otherElements[Track.clipBand].tap()
         XCTAssertTrue(app.buttons["分割"].waitForExistence(timeout: 5), "クリップを選んでも操作が出ない")
-        app.buttons["顔"].tap()
+        app.buttons["モザイク"].tap()
         XCTAssertTrue(strengthBar.waitForExistence(timeout: 5), "選択中に顔へ戻せない")
     }
 
@@ -382,7 +382,7 @@ final class TimelineGestureUITests: XCTestCase {
 
     /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let face = app.buttons["顔"]
+        let face = app.buttons["モザイク"]
         XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
         face.tap()
     }

@@ -59,7 +59,7 @@ struct EditorDockView: View {
     static let height: CGFloat = 52
     /// 道具のオプションを出すパネルの高さ。道具を切り替えても変えない
     /// （変えるとプレビューが伸び縮みする）。
-    static let panelHeight: CGFloat = 92
+    static let panelHeight: CGFloat = 112
 
     var body: some View {
         Group {
@@ -402,60 +402,61 @@ extension EditorDockView {
     @ViewBuilder
     private var toolPanelForTool: some View {
         switch tool {
-        case .face: facePanel
-        case .background: backgroundPanel
+        case .face, .background: mosaicPanel
         case .colorGrade: filterPanel
         case .crop: cropPanel
         case .text: textPanel
         }
     }
 
-    /// 顔: サムネイル（タップですぐモザイク）＋矩形の入口＋強度バー。
-    private var facePanel: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                // 矩形は顔と並ぶ入口をここに 1 つだけ置く（押すと矩形の段へ降りる）。
-                dockButton(title: "矩形", systemImage: "rectangle.dashed",
-                           isActive: model.objectMosaicOn && !model.draftObjectMasks.isEmpty) {
-                    model.enterDock(.mosaic)
-                    model.enterDock(.rectangle)
-                }
+    /// モザイク: 上に対象の切替 [顔 | 背景 | 矩形]、続けて対象ごとの中身、最後に粗さバー。
+    /// 背景に「なし／モザイク」の切替は置かない（粗さバーが 0% ならモザイクなし）。
+    private var mosaicPanel: some View {
+        VStack(spacing: 4) {
+            mosaicTargetPicker
+            if tool == .background {
+                Spacer(minLength: 0)
+            } else {
                 FaceSelectorView(model: model, compact: true, showsRectangleTool: false)
+                    .padding(.horizontal, 10)
+                    .frame(maxHeight: 48)
             }
-            .padding(.horizontal, 10)
-            StrengthBar(percent: model.faceStrengthPercent,
-                        onChange: { model.setStrengthPercent($0, for: .face) },
-                        onCommit: { model.commitStrength() })
+            StrengthBar(
+                percent: tool == .background ? model.backgroundStrengthPercent : model.faceStrengthPercent,
+                onChange: { model.setStrengthPercent($0, for: tool == .background ? .background : .face) },
+                onCommit: { model.commitStrength() })
         }
     }
 
-    /// 背景: なし / モザイク ＋ 強度バー。
-    private var backgroundPanel: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                backgroundChoice("なし", isOn: false)
-                backgroundChoice("モザイク", isOn: true)
+    /// 顔 / 背景 / 矩形。矩形は押すと矩形の段へ降りる（置く・消すの操作がそこにある）。
+    private var mosaicTargetPicker: some View {
+        HStack(spacing: 8) {
+            targetChip("顔", isOn: tool == .face, id: "editor.mosaicTarget.face") { tool = .face }
+            targetChip("背景", isOn: tool == .background, id: "editor.mosaicTarget.background") {
+                tool = .background
             }
-            StrengthBar(percent: model.backgroundStrengthPercent,
-                        onChange: { model.setStrengthPercent($0, for: .background) },
-                        onCommit: { model.commitStrength() })
-                .disabled(!model.backgroundMosaicOn)
-                .opacity(model.backgroundMosaicOn ? 1 : 0.4)
+            targetChip("矩形", isOn: false, id: "editor.mosaicTarget.rectangle") {
+                model.enterDock(.mosaic)
+                model.enterDock(.rectangle)
+            }
         }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
     }
 
-    private func backgroundChoice(_ title: String, isOn: Bool) -> some View {
-        let selected = model.backgroundMosaicOn == isOn
-        return Button { model.setBackgroundMosaic(on: isOn) } label: {
+    private func targetChip(_ title: String, isOn: Bool, id: String,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? Color.white : AppTheme.ink)
-                .padding(.horizontal, 22)
-                .frame(height: 36)
-                .background(Capsule().fill(selected ? AppTheme.accent : AppTheme.surface))
+                .foregroundStyle(isOn ? AppTheme.onAccent : AppTheme.ink)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .background(Capsule().fill(isOn ? AppTheme.accent : AppTheme.surface))
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(isOn ? "editor.videoBackground.mosaic" : "editor.videoBackground.off")
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// フィルター: プリセットのチップ列（＋詳細）。対象は選択中のクリップ、無ければプレイヘッド直下。

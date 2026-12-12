@@ -53,8 +53,8 @@ final class EditorSelectionFlowUITests: XCTestCase {
         XCTAssertTrue(splitExists, "クリップを選んだのに操作群（分割）が出ない")
         // **選んでも 5 つの道具が画面内で押せる**（以前は操作群が先頭へ自動スクロールされ、
         // 顔・背景…が画面の外へ追い出されて「モザイクがかけられない」になっていた）。
-        let face = app.buttons["顔"]
-        XCTAssertTrue(face.isHittable, "クリップ選択中に「顔」が押せない（画面の外へ出ている）")
+        let face = app.buttons["モザイク"]
+        XCTAssertTrue(face.isHittable, "クリップ選択中に「モザイク」が押せない（画面の外へ出ている）")
         face.tap()
         Thread.sleep(forTimeInterval: 0.5)
         shot("03_faceToolWhileSelected")
@@ -85,8 +85,8 @@ final class EditorSelectionFlowUITests: XCTestCase {
         shot("08_clipTool")
         XCTAssertTrue(splitExists, "「クリップ」ツールを押しても操作群が出ない")
         // 選択中でも他の道具へ切り替えられ、ツールバーは 1 本のまま。
-        app.buttons["顔"].tap()
-        XCTAssertFalse(splitExists, "顔へ切り替えてもクリップの操作が残っている")
+        app.buttons["モザイク"].tap()
+        XCTAssertFalse(splitExists, "モザイクへ切り替えてもクリップの操作が残っている")
         XCTAssertTrue(app.buttons["書き出す"].exists, "書き出すが見つからない")
     }
 }

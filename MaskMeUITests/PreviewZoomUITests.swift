@@ -177,7 +177,7 @@ final class PreviewZoomUITests: XCTestCase {
 
     /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let face = app.buttons["顔"]
+        let face = app.buttons["モザイク"]
         XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
         face.tap()
     }

@@ -50,7 +50,17 @@ extension VideoTimelineView {
     /// クリップ・レイヤーの操作（分割・複製・速度…）は**帯を増やさず**、「クリップ」ツールの
     /// オプションパネル（`clipPanelItems`）へ出す。
     var toolRowItems: [TimelineToolItem] {
-        [clipToolItem] + toolSelectorItems + commonItems + zoomItems
+        [mosaicToolItem, clipToolItem] + toolSelectorItems + commonItems + zoomItems
+    }
+
+    /// 「モザイク」ツール（顔・背景・矩形の入口）。押すとパネルの先頭で対象を選べる。
+    private var mosaicToolItem: TimelineToolItem {
+        let isMosaic = (videoTool == .face || videoTool == .background) && !clipToolActive
+        return TimelineToolItem(title: "モザイク", systemImage: "square.grid.3x3.fill",
+                                isEnabled: true, role: .mask, isSelected: isMosaic) {
+            if videoTool != .face && videoTool != .background { videoTool = .face }
+            clipToolActive = false
+        }
     }
 
     /// 「クリップ」ツール。選択中ならその選択を外し、未選択ならプレイヘッド直下のクリップを選ぶ
@@ -78,7 +88,7 @@ extension VideoTimelineView {
     /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**。
     /// 選んだ道具のオプションは真上のパネルに出る。
     private var toolSelectorItems: [TimelineToolItem] {
-        PhotoTool.allCases.map { tool in
+        PhotoTool.allCases.filter { $0 != .face && $0 != .background }.map { tool in
             let role: TimelineToolItem.Role
             switch tool {
             case .face, .background: role = .mask
