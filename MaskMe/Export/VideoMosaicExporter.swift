@@ -408,6 +408,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
     /// 両者が読むだけ、という規約は `ObjectTrack` の doc を参照
     /// （`MosaicEditorModel.exportVideo` は書き出し前に追跡の完走を待つ）。
     private var objectTracks: [UUID: ObjectTrack] = [:]
+    private var supplement = ExportSupplement()
 
     /// 画面に置く文字（E3）。export 開始時に `timeline.textItems` をそのまま設定する。
     /// クリップ・トリムに追従しないアンカーなので、素材位置の写像は要らない
@@ -511,6 +512,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         objectMasks: [ObjectMask] = [],
         /// 物体マスクの自動追跡の軌跡（マスク id 引き）。プレビューと**同じもの**を渡す。
         objectTracks: [UUID: ObjectTrack] = [:],
+        /// 解析で足した覆い（素材ID引き）。解析していない時刻は書き出し中にその場で探す。
+        supplements: [UUID: SupplementTrack] = [:],
         detectionCaches: [UUID: [Double: [FaceLandmarkSet]]] = [:],
         mapping: TimelineMapping = TimelineMapping(clips: []),
         photoSourceIDs: Set<UUID> = [],
@@ -587,6 +590,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         self.letterbox = letterbox.clamped
         self.letterboxContentRect = renderLayout.contentBounds
         self.objectTracks = objectTracks
+        self.supplement = ExportSupplement(tracks: supplements, renderLayout: renderLayout)
         self.textItems = textItems
         self.textTotalDuration = mapping.totalDuration
         self.colorGrades = colorGrades
@@ -1070,6 +1074,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         /// 同じ寿命で、検出更新のたびに作り直し、区間外・クリップ境界で捨てる。検出キャッシュには書かない。
         var profileMeshes: [ProfileMeshFrame] = []
         var cachedBackgroundMask: MaskBuffer?
+        /// 顔の選択から外した顔の枠（追加の覆いを足さない）。
+        var unselectedBoxes: [CGRect] = []
         /// 直前フレームのモザイク適用区間ゲートの状態（S10）。nil = まだ 1 枚も
         /// 処理していない。区間へ再入した最初のフレームで、検出間引きに関係なく
         /// 検出をやり直すために持つ（さもないと再入直後の数フレームが空のまま出る）。
@@ -1156,7 +1162,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
             landmarkSmoother.reset()
         } else if loop.frameIndex % detectionInterval == 0 || crossedClipBoundary || gateChanged {
             if crossedClipBoundary { loop.profileMeshes = [] }
-            refreshDetection(
+            loop.unselectedBoxes = refreshDetection(
                 DetectionFrame(sourceBuffer: sourceBuffer, timeSec: timeSec,
                                timestampMs: timestampMs, location: location, mapping: mapping,
                                detectionCaches: detectionCaches,
@@ -1168,12 +1174,18 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         }
 
         // 物体マスクは顔とは独立（`objectEnabled`）。プレビューと同じ判定にすること。
-        let additionalPaths = objectEnabled
+        var additionalPaths = objectEnabled
             ? objectMaskPlacements(objectMasks, mapping: mapping, at: timeSec, location: location)
                 .map { FaceMaskBuilder.RegionPath(
                     path: FaceMaskBuilder.rectPath(from: $0.rect, angle: $0.angle, in: videoSize),
                     value: 0.4) }
             : []
+        if faceEnabled && mosaicActive {
+            additionalPaths += supplement.paths(
+                sourceBuffer, entries: supplementEntries(mapping: mapping, at: timeSec, location: location),
+                overlap: mapping.overlap(at: timeSec)?.kind,
+                drawn: loop.cachedLandmarkSets, unselected: loop.unselectedBoxes)
+        }
 
         // テキスト（E3-2）はモザイク適用区間ゲートとは独立。「どれが出ているか」は
         // `visibleTextItems`（プレビューと共有する配列拡張）だけが決める。判定時刻は
@@ -1238,7 +1250,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
     private func refreshDetection(_ frame: DetectionFrame,
                                   cachedLandmarkSets: inout [FaceLandmarkSet],
                                   profileMeshes: inout [ProfileMeshFrame],
-                                  cachedBackgroundMask: inout MaskBuffer?) {
+                                  cachedBackgroundMask: inout MaskBuffer?) -> [CGRect] {
+        var unselected: [CGRect] = []
         if frame.faceEnabled {
             // 素材スコープのキャッシュから近傍フレームを探す（なければ新規検出）。
             // 参照キーは写像済みの素材内時刻（丸め・近傍補間は写像の後）。
@@ -1291,6 +1304,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 cachedLandmarkSets = filterToSelected(detected, targets: frame.selectedFaceTargets,
                                                       signatures: [])
             }
+            unselected = knownFaces.map(\.boundingBox)
+                .filter { box in !cachedLandmarkSets.contains { $0.boundingBox == box } }
             profileMeshes = makeProfileMeshes(
                 in: frame.sourceBuffer,
                 excluding: ProfileMeshSelector.facesToExclude(from: knownFaces, selected: cachedLandmarkSets))
@@ -1311,6 +1326,31 @@ public final class VideoMosaicExporter: @unchecked Sendable {
             }
         } else {
             cachedBackgroundMask = nil
+        }
+        return unselected
+    }
+
+    /// 追加の覆いを引く素材（適用区間内だけ）。
+    private func supplementEntries(mapping: TimelineMapping, at time: Double,
+                                   location: TimelineMapping.SourceLocation?) -> [ExportSupplement.Entry] {
+        let locations = mapping.sourceLocations(at: time)
+        let entries: [ExportSupplement.Entry] = locations.count >= 2
+            ? locations.map {
+                let photo = photoSourceIDs.contains($0.location.sourceID)
+                return ExportSupplement.Entry(clipID: $0.location.clipID, sourceID: $0.location.sourceID,
+                                              sourceTime: photo ? 0 : $0.location.time,
+                                              side: $0.side, progress: $0.progress)
+            }
+            : location.map {
+                [ExportSupplement.Entry(clipID: $0.clipID, sourceID: $0.sourceID, sourceTime: $0.time)]
+            } ?? []
+        // 写像が空（素の書き出し）は素材不明として、その場で探す側へ回す。
+        guard !mapping.sourceLocations(at: time).isEmpty || location != nil else {
+            return [ExportSupplement.Entry(clipID: UUID(), sourceID: UUID(), sourceTime: time)]
+        }
+        return entries.filter {
+            MosaicApplyGate.isActive(ranges: applyRanges, clipID: $0.clipID,
+                                     sourceID: $0.sourceID, sourceTime: $0.sourceTime)
         }
     }
 

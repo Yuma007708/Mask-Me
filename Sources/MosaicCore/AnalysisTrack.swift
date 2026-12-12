@@ -21,6 +21,8 @@ public struct AnalysisTrack: Sendable {
 
     private var times: [Double] = []
     private var frames: [AnalysisFrame] = []
+    /// 別の顔検出で足す覆い（解析より粗い間隔）。
+    public var supplements = SupplementTrack()
 
     public init() {}
 

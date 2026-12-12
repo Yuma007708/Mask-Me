@@ -106,10 +106,9 @@ extension MosaicPreviewController {
         // **素材ごとに**掛ける（重なり区間で片側だけ ON にできる）。ここで
         // `mosaicActive`（合成時刻でまとめた判定）を重ねると、素材アンカーを持つ
         // マスクまで「映っている素材のどれかが区間内なら全部 ON」に引きずられる。
-        let additionalPaths = model.objectMosaicOn
-            ? model.objectMaskPaths(for: CGSize(width: tex.width, height: tex.height),
-                                    atComposition: timeSec)
-            : []
+        let size = CGSize(width: tex.width, height: tex.height)
+        let additionalPaths = (model.objectMosaicOn ? model.objectMaskPaths(for: size, atComposition: timeSec) : [])
+            + model.supplementPaths(for: size, atComposition: timeSec)
 
         // 色調補正（P4）は「モザイクの前」（`ColorGradeCompositor` の doc・規則 1）。
         // 検出（`shouldDetectPreviewFrame` / `submitPreviewFrameForDetection`、上の呼び出し）

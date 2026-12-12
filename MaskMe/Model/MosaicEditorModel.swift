@@ -2435,6 +2435,7 @@ public final class MosaicEditorModel: ObservableObject {
                 faceSignatures: signatureCache.lookup(),
                 objectMasks: objectMasks,
                 objectTracks: objectTracks,
+                supplements: analysisTracks.mapValues(\.supplements),
                 detectionCaches: detectionCaches,
                 mapping: mapping,
                 // 写真素材の素材時刻は exporter 側でも 0 に clamp する

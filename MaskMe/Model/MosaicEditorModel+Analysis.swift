@@ -60,6 +60,11 @@ extension MosaicEditorModel {
 
     private static let analysisWorkers = 2
     private static let analysisFPS = 15.0
+    private static let supplementStride = 2
+
+    nonisolated private static func supplementBoxes(_ cg: CGImage) async -> [CGRect]? {
+        VisionFaceSupplement.boxes(in: cg)
+    }
 
     /// 解析のループ。画面を閉じた後まで model を生かさないよう、1 コマごとに `owner` を引き直す。
     private static func analyze(_ asset: AVAsset, sourceID: UUID, scanners: [FaceLandmarking],
@@ -73,10 +78,13 @@ extension MosaicEditorModel {
         owner()?.analysisProgress = 0
         var done = 0
         var drawnAt = Date.distantPast
-        let report: @MainActor (AnalysisFrame, Double) -> Void = { result, time in
+        let report: @MainActor (AnalysisFrame, [CGRect]?, Double) -> Void = { result, supplements, time in
             guard let model = owner() else { return }
             done += 1
             model.analysisTracks[sourceID, default: AnalysisTrack()].insert(result, at: time)
+            if let supplements {
+                model.analysisTracks[sourceID, default: AnalysisTrack()].supplements.insert(supplements, at: time)
+            }
             model.analysisProgress = Double(done) / Double(times.count)
             // 停止中に解析が届いたら、見えているコマを描き直す。
             if Date().timeIntervalSince(drawnAt) > 0.5, !model.isPlaying {
@@ -97,7 +105,7 @@ extension MosaicEditorModel {
 
     private static func analyze(_ asset: AVAsset, times: [Double], scanner: FaceLandmarking,
                                 owner: @MainActor () -> MosaicEditorModel?,
-                                report: @MainActor (AnalysisFrame, Double) -> Void) async {
+                                report: @MainActor (AnalysisFrame, [CGRect]?, Double) -> Void) async {
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
@@ -120,9 +128,12 @@ extension MosaicEditorModel {
                 let time = times[next]
                 next += 1
                 guard let image = try? decoded.image else { continue }
+                // 追加の覆いは 1 コマおき（間は `SupplementTrack` が前後から補う）。
+                async let supplements = (next - 1) % supplementStride == 0 ? supplementBoxes(image) : nil
                 let result = await analyzeFrame(image, at: time, scanner: scanner)
+                let boxes = await supplements
                 guard !Task.isCancelled else { return }
-                report(result, time)
+                report(result, boxes, time)
             }
         }
     }

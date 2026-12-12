@@ -1,31 +1,32 @@
 import AVFoundation
 import MosaicCore
 import UIKit
-import Vision
 import XCTest
 @testable import MaskMe
 
-/// **診断**: 素材一式（`MASKME_DIAG_VIDEOS` のフォルダ）で、先行解析の覆いが顔をどれだけ隠すかを測る。
+/// **診断**: 素材一式（`MASKME_DIAG_VIDEOS` のフォルダ）の指定コマで、先行解析がどこを覆うかを書き出す。
 ///
-/// 正解はアプリとは別の顔検出（Apple Vision）の枠に内接する楕円。手付けではないので、
-/// Vision が見つけない顔（真横・後ろ向き・小さい顔）は数に入らない。重ね画像で目視もする。
+/// `MASKME_DIAG_FRAMES` にある `<動画名の先頭8字>_<秒>.jpg` の時刻を見て、覆った画素を白にした
+/// PNG を出す。顔の正解は人が別に付け、集計も外で行う。
 final class DiagVideoSetTests: XCTestCase {
     @MainActor
     func test_Diag_videoSetCoverage() async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let folder = env["MASKME_DIAG_VIDEOS"].map({ URL(fileURLWithPath: $0) }) else {
-            throw XCTSkip("MASKME_DIAG_VIDEOS が未設定")
+        guard let folder = env["MASKME_DIAG_VIDEOS"], let frames = env["MASKME_DIAG_FRAMES"],
+              let output = env["MASKME_3DDFA_OUT"] else {
+            throw XCTSkip("MASKME_DIAG_VIDEOS / MASKME_DIAG_FRAMES が未設定")
         }
-        let out = URL(fileURLWithPath: try XCTUnwrap(env["MASKME_3DDFA_OUT"]))
+        let out = URL(fileURLWithPath: output)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         ProfileMeshFeature.isEnabled = true
         defer { ProfileMeshFeature.isEnabled = false }
         let renderer = try MosaicRenderer(evaluator: TrackingEvaluator(smoothing: 1.0))
-        let videos = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "mp4" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        var rows = ["video,t,faces,coverage"]
-        for video in videos {
-            let name = video.deletingPathExtension().lastPathComponent
+        let labeled = try FileManager.default.contentsOfDirectory(atPath: frames).filter { $0.hasSuffix(".jpg") }
+        let videos = try FileManager.default.contentsOfDirectory(atPath: folder)
+            .filter { $0.hasSuffix(".mp4") || $0.hasSuffix(".mov") }.sorted()
+        for file in videos {
+            let video = URL(fileURLWithPath: folder).appendingPathComponent(file)
+            let name = String(video.deletingPathExtension().lastPathComponent.prefix(8))
             let model = MosaicEditorModel(mode: .video, recents: RecentItemsStore())
             model.load(videoURL: video)
             for _ in 0..<600 where model.isLoading { try await Task.sleep(nanoseconds: 100_000_000) }
@@ -40,62 +41,31 @@ final class DiagVideoSetTests: XCTestCase {
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: 640, height: 640)
-            // 既定は近くのキーフレームを返す。解析と同じ時刻の絵で比べる。
             generator.requestedTimeToleranceBefore = .zero
             generator.requestedTimeToleranceAfter = .zero
-            var sheet: [UIImage] = []
-            var time = 0.0
-            while time < duration - 0.1 {
+            for label in labeled where label.hasPrefix(name + "_") {
+                let time = try XCTUnwrap(Double(label.dropFirst(name.count + 1).dropLast(4)))
                 let cg = try generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600),
                                                    actualTime: nil)
-                let truth = try Self.visionFaces(cg)
-                let frame = track.frame(at: time)
-                let covered = try coverage(renderer: renderer, frame: frame, width: cg.width, height: cg.height)
-                var worst = 1.0
-                for box in truth {
-                    var total = 0, hit = 0
-                    for y in max(0, Int(box.minY))..<min(cg.height, Int(box.maxY)) {
-                        for x in max(0, Int(box.minX))..<min(cg.width, Int(box.maxX)) {
-                            let dx = (Double(x) - box.midX) / (box.width / 2)
-                            let dy = (Double(y) - box.midY) / (box.height / 2)
-                            guard dx * dx + dy * dy <= 1 else { continue }
-                            total += 1
-                            if covered[y * cg.width + x] { hit += 1 }
-                        }
-                    }
-                    worst = min(worst, Double(hit) / Double(max(total, 1)))
-                }
-                rows.append(String(format: "%@,%.1f,%d,%.3f", name, time, truth.count, truth.isEmpty ? -1 : worst))
-                if Int((time * 5).rounded()) % 10 == 0 || (!truth.isEmpty && worst < 0.7 && sheet.count < 12) {
-                    sheet.append(Self.overlay(cg, truth: truth, covered: covered, label: "\(name) \(time)"))
-                }
-                time = ((time + 0.2) * 10).rounded() / 10
+                let analyzed = track.frame(at: time)
+                let size = CGSize(width: cg.width, height: cg.height)
+                let extra = SupplementFaces.uncovered(
+                    (track.supplements.boxes(at: time) ?? []).map(SupplementFaces.face), by: analyzed?.faces ?? [])
+                    .map { SupplementFaces.path($0, in: size) }
+                let covered = try coverage(renderer: renderer, frame: analyzed, extra: extra,
+                                           width: cg.width, height: cg.height)
+                try Self.png(covered, width: cg.width, height: cg.height)
+                    .write(to: out.appendingPathComponent(String(label.dropLast(4)) + ".png"))
             }
-            try Self.grid(Array(sheet.prefix(12))).write(to: out.appendingPathComponent("\(name).png"))
-            try rows.joined(separator: "\n").write(to: out.appendingPathComponent("videoset.csv"),
-                                                   atomically: true, encoding: .utf8)
             model.cancelAnalysis()
         }
     }
 
-    private static func visionFaces(_ cg: CGImage) throws -> [CGRect] {
-        let request = VNDetectFaceRectanglesRequest()
-        #if targetEnvironment(simulator)
-        request.usesCPUOnly = true
-        #endif
-        try VNImageRequestHandler(cgImage: cg).perform([request])
-        return (request.results ?? []).filter { $0.confidence > 0.5 }.map {
-            let box = $0.boundingBox
-            return CGRect(x: box.minX * CGFloat(cg.width), y: (1 - box.maxY) * CGFloat(cg.height),
-                          width: box.width * CGFloat(cg.width), height: box.height * CGFloat(cg.height))
-        }
-    }
-
-    /// 灰色の市松模様に描いて、変わった画素を覆いとする。
-    private func coverage(renderer: MosaicRenderer, frame: AnalysisFrame?,
+    /// 灰色の乱れた絵に描いて、変わった画素を覆いとする。
+    private func coverage(renderer: MosaicRenderer, frame: AnalysisFrame?, extra: [FaceMaskBuilder.RegionPath],
                           width: Int, height: Int) throws -> [Bool] {
         var covered = [Bool](repeating: false, count: width * height)
-        guard let frame, !(frame.faces.isEmpty && frame.meshes.isEmpty) else { return covered }
+        guard let frame, !(frame.faces.isEmpty && frame.meshes.isEmpty && extra.isEmpty) else { return covered }
         var noise = [UInt8](repeating: 255, count: width * height * 4)
         var seed: UInt32 = 1
         for index in noise.indices where index % 4 != 3 {
@@ -110,7 +80,7 @@ final class DiagVideoSetTests: XCTestCase {
         })
         let input = try MetalTextureUtilities.texture(from: image, device: renderer.device)
         let result = try XCTUnwrap(renderer.renderToNewTexture(
-            input: input, landmarkSets: frame.faces, additionalPaths: []))
+            input: input, landmarkSets: frame.faces, additionalPaths: extra))
         renderer.renderProfileMeshes(on: result.texture, meshes: frame.meshes, waitForCompletion: true)
         let drawn = Self.rgba(try XCTUnwrap(MetalTextureUtilities.cgImage(from: result.texture)))
         let original = Self.rgba(image)
@@ -133,36 +103,13 @@ final class DiagVideoSetTests: XCTestCase {
         return pixels
     }
 
-    /// 緑＝覆った所、赤枠＝別の顔検出が見つけた顔。
-    private static func overlay(_ cg: CGImage, truth: [CGRect], covered: [Bool], label: String) -> UIImage {
-        let size = CGSize(width: cg.width, height: cg.height)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            UIImage(cgImage: cg).draw(at: .zero)
-            UIColor.green.withAlphaComponent(0.45).setFill()
-            for y in stride(from: 0, to: cg.height, by: 3) {
-                for x in stride(from: 0, to: cg.width, by: 3) where covered[y * cg.width + x] {
-                    context.fill(CGRect(x: x, y: y, width: 3, height: 3))
-                }
-            }
-            UIColor.red.setStroke()
-            for box in truth { context.cgContext.stroke(box, width: 3) }
-            (label as NSString).draw(at: CGPoint(x: 6, y: 6), withAttributes: [
-                .font: UIFont.boldSystemFont(ofSize: 26), .foregroundColor: UIColor.yellow])
-        }
-    }
-
-    private static func grid(_ images: [UIImage]) -> Data {
-        let cell = images.first?.size ?? CGSize(width: 1, height: 1)
-        let size = CGSize(width: cell.width * 4, height: cell.height * CGFloat((images.count + 3) / 4))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: CGSize(width: size.width, height: max(size.height, 1)), format: format)
-            .pngData { _ in
-                for (index, image) in images.enumerated() {
-                    image.draw(at: CGPoint(x: CGFloat(index % 4) * cell.width, y: CGFloat(index / 4) * cell.height))
-                }
-            }
+    private static func png(_ covered: [Bool], width: Int, height: Int) throws -> Data {
+        let gray = Data(covered.map { $0 ? 255 : 0 })
+        let cg = try XCTUnwrap(CGDataProvider(data: gray as CFData).flatMap {
+            CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: width,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: 0),
+                    provider: $0, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        })
+        return try XCTUnwrap(UIImage(cgImage: cg).pngData())
     }
 }
