@@ -50,7 +50,7 @@ extension VideoTimelineView {
     /// クリップ・レイヤーの操作（分割・複製・速度…）は**帯を増やさず**、「クリップ」ツールの
     /// オプションパネル（`clipPanelItems`）へ出す。
     var toolRowItems: [TimelineToolItem] {
-        [mosaicToolItem, clipToolItem] + toolSelectorItems + commonItems + zoomItems
+        [mosaicToolItem] + toolSelectorItems + commonItems + zoomItems
     }
 
     /// 「モザイク」ツール（顔・背景・矩形の入口）。押すとパネルの先頭で対象を選べる。
@@ -61,22 +61,6 @@ extension VideoTimelineView {
             if videoTool != .face && videoTool != .background { videoTool = .face }
             clipToolActive = false
         }
-    }
-
-    /// 「クリップ」ツール。選択中ならその選択を外し、未選択ならプレイヘッド直下のクリップを選ぶ
-    /// （選ぶと `clipToolActive` が自動で立つ）。
-    private var clipToolItem: TimelineToolItem {
-        let hasSelection = !model.timelineSelection.isEmpty
-        return TimelineToolItem(
-            title: "クリップ", systemImage: "scissors",
-            isEnabled: hasSelection || playheadClipID != nil, role: .cut,
-            isSelected: clipToolActive) {
-                if hasSelection {
-                    model.timelineSelection = TimelineSelection()
-                } else {
-                    model.timelineSelection.selectClip(playheadClipID)
-                }
-            }
     }
 
     /// 「クリップ」ツールのオプションパネルに並べる操作（分割・複製・速度・変形・音量・削除）。

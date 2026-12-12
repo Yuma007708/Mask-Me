@@ -40,53 +40,39 @@ final class EditorSelectionFlowUITests: XCTestCase {
 
     private var splitExists: Bool { app.buttons["分割"].exists }
 
-    /// 「選択しても 5 つの道具（顔・背景…）が使える」「同じクリップをもう一度タップで外れる」
-    /// 「操作群の先頭の『選択解除』でも外れる」「『探索中』の表示が画面に出ない」。
-    func test_selectClip_keepsMosaicToolsReachable_andCanBeDeselected() {
+    /// 通しシナリオ: 何も選ばない → モザイク（顔・背景）→ クリップを選ぶとツールバーが操作に入れ替わる →
+    /// ‹／再タップで外れて元のツールバーへ → 別ツール → 書き出すが常に見える。
+    func test_selectClip_swapsToolbar_andCanBeDeselected() {
         shot("01_initial")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '探索中'")).firstMatch.exists,
                        "「探索中」の表示が画面に出ている")
         XCTAssertFalse(splitExists, "何も選んでいないのに分割が出ている")
+        XCTAssertTrue(app.buttons["モザイク"].isHittable)
+        app.buttons["editor.mosaicTarget.background"].tap()
+        shot("02_mosaicBackground")
 
+        // クリップを選ぶと、ツールバーが操作（分割…）に入れ替わる。段は重ならない。
         tap(x: clipCenter.x, y: clipCenter.y)
-        shot("02_clipSelected")
-        XCTAssertTrue(splitExists, "クリップを選んだのに操作群（分割）が出ない")
-        // **選んでも 5 つの道具が画面内で押せる**（以前は操作群が先頭へ自動スクロールされ、
-        // 顔・背景…が画面の外へ追い出されて「モザイクがかけられない」になっていた）。
-        let face = app.buttons["モザイク"]
-        XCTAssertTrue(face.isHittable, "クリップ選択中に「モザイク」が押せない（画面の外へ出ている）")
-        face.tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("03_faceToolWhileSelected")
-        XCTAssertTrue(app.buttons["背景"].isHittable, "クリップ選択中に「背景」が押せない")
-        app.buttons["背景"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("04_backgroundToolWhileSelected")
+        shot("03_clipSelected")
+        XCTAssertTrue(splitExists, "クリップを選んだのに操作（分割）が出ない")
+        XCTAssertFalse(app.buttons["フィルター"].exists, "選択中にツールバーが 2 段になっている")
 
-        // 同じクリップをもう一度タップ → 選択が外れる。
+        // 同じクリップをもう一度タップ → 外れて元のツールバーへ戻る。
         tap(x: clipCenter.x, y: clipCenter.y)
-        shot("05_tapClipAgain")
         XCTAssertFalse(splitExists, "同じクリップを再タップしても選択が外れない")
+        XCTAssertTrue(app.buttons["フィルター"].isHittable, "選択を外してもツールバーが戻らない")
 
-        // 選び直し → 操作群の先頭の「選択解除」で外れる。
+        // 選び直し → ‹（選択解除）で外れる。
         tap(x: clipCenter.x, y: clipCenter.y)
-        XCTAssertTrue(splitExists)
-        shot("06_selectionGroup")
-        XCTAssertTrue(app.buttons["選択解除"].isHittable, "「選択解除」が操作群に見つからない")
+        XCTAssertTrue(app.buttons["選択解除"].isHittable, "「選択解除」が見つからない")
         app.buttons["選択解除"].tap()
         Thread.sleep(forTimeInterval: 0.5)
-        shot("07_afterDeselect")
+        shot("04_afterDeselect")
         XCTAssertFalse(splitExists, "「選択解除」を押しても選択が外れない")
 
-        // ツールバーの「クリップ」ツール: 未選択で押すとプレイヘッド直下のクリップを選んで
-        // オプション（分割…）が出る。もう一度押すと外れる。
-        app.buttons["クリップ"].tap()
-        Thread.sleep(forTimeInterval: 0.5)
-        shot("08_clipTool")
-        XCTAssertTrue(splitExists, "「クリップ」ツールを押しても操作群が出ない")
-        // 選択中でも他の道具へ切り替えられ、ツールバーは 1 本のまま。
-        app.buttons["モザイク"].tap()
-        XCTAssertFalse(splitExists, "モザイクへ切り替えてもクリップの操作が残っている")
+        // 別ツールへ → 書き出すは常に見える。
+        app.buttons["フィルター"].tap()
+        shot("05_filter")
         XCTAssertTrue(app.buttons["書き出す"].exists, "書き出すが見つからない")
     }
 }

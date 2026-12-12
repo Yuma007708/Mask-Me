@@ -63,7 +63,13 @@ struct EditorDockView: View {
 
     var body: some View {
         Group {
-            if model.dockRoute == .root {
+            if model.dockRoute == .root && isClipToolActive {
+                // 選択中はツールバー自体が操作（分割・複製…）に入れ替わる（CapCut / iMovie 型。
+                // 段は重ねない）。‹ で戻る。高さは通常時と同じ（プレビューが動かない）。
+                clipBar
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.panelHeight + Self.height)
+            } else if model.dockRoute == .root {
                 // 最上段: パネル 1 枚 ＋ 道具の段 1 本（写真モードと同じ構成）。
                 VStack(spacing: 0) {
                     toolPanel
@@ -374,19 +380,15 @@ struct EditorDockView: View {
 extension EditorDockView {
     @ViewBuilder
     var toolPanel: some View {
-        if isClipToolActive {
-            clipPanel
-        } else {
-            toolPanelForTool
-        }
+        toolPanelForTool
     }
 
-    /// クリップ: 先頭の × で選択解除、続けて分割・複製・速度・変形・音量・削除。
-    private var clipPanel: some View {
+    /// クリップ・レイヤー選択中の操作バー。先頭の ‹ で選択を解除して通常のツールバーへ戻る。
+    private var clipBar: some View {
         HStack(spacing: 0) {
             Button { onDeselect?() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppTheme.ink)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(AppTheme.surface))
