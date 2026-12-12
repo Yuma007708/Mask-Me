@@ -17,6 +17,7 @@ extension MosaicEditorModel {
         guard mode == .video, faceMosaicOn, !isPlaying, !profileMeshInFlight, !liveDetectionInFlight,
               ProfileMeshResources.isAvailable,
               mapping.sourceLocations(at: time).count < 2 else { return false }
+        guard analyzedProfileMeshes(at: time) == nil else { return false }
         // 停止中のそのフレームで 1 回だけ。
         guard let last = liveProfileMeshes?.time else { return true }
         return abs(last - time) > 0.001

@@ -391,7 +391,7 @@ public final class MosaicEditorModel: ObservableObject {
     /// 「保存完了」になる。
     @Published public private(set) var isExportSaving = false
     /// 進行中の exporter（キャンセル要求の宛先）。
-    private var activeExporter: VideoMosaicExporter?
+    private(set) var activeExporter: VideoMosaicExporter?
 
     /// 物体マスクの自動追跡が、ハードウェアデコーダを再生（`AVPlayer`）へ明け渡すべきか。
     ///
@@ -868,12 +868,18 @@ public final class MosaicEditorModel: ObservableObject {
     /// ライブプレビュー用: 直近のライブ検出に付けて作った 3D メッシュ（合成時刻つき）。
     /// 表示は `profileMeshesForRendering(at:)` が鮮度を見て返す（シークで古い絵が残らないように）。
     var liveProfileMeshes: (time: Double, meshes: [ProfileMeshFrame])?
+    /// 全コマの先行解析（`+Analysis`）。素材ID・素材時刻で引く。
+    var analysisTracks: [UUID: AnalysisTrack] = [:]
+    var analyzedSourceIDs: Set<UUID> = []
+    var analysisTask: Task<Void, Never>?
     /// 検出済みフレーム向けの 3D だけの計算が走っている間 `true`（`submitPreviewFrameForProfile`）。
     var profileMeshInFlight = false
 
     /// 合成時刻 `t` のプレビューに重ねる横顔メッシュ。作った時刻から 0.35 秒以内のものだけ。
     func profileMeshesForRendering(at t: Double) -> [ProfileMeshFrame] {
-        // 再生中は載せない。3D は検出のたびに独立に当てはめるので、出たり消えたりして
+        // 解析済みのコマは再生中も停止中も同じ結果を載せる（全コマ連続なので跳ねない）。
+        if faceMosaicOn, let analyzed = analyzedProfileMeshes(at: t) { return analyzed }
+        // 解析前の再生中は載せない。3D は検出のたびに独立に当てはめるので、出たり消えたりして
         // モザイクが跳ねる（実測: 95% 点の移動量が 11px → 72px）。停止・シーク中と書き出しで使う。
         guard !isPlaying else { return [] }
         guard faceMosaicOn, let live = liveProfileMeshes, abs(live.time - t) <= 0.35 else { return [] }
@@ -902,6 +908,7 @@ public final class MosaicEditorModel: ObservableObject {
         // 素材を入れ替える経路の冒頭で打ち切る（世代ガードでも捨てられるが、
         // 打ち切らないと無駄なデコードが走り続ける）。
         cancelRegionSeeding()
+        cancelAnalysis()
         objectMasks = []
         // 矩形を捨てるので ON/OFF も既定へ（写真側と同じ理由）。
         objectMosaicOn = true
@@ -1078,6 +1085,7 @@ public final class MosaicEditorModel: ObservableObject {
         let task = Task { await loadSeedFaces(from: asset) }
         seedFacesTask = task
         await task.value
+        startAnalysisIfNeeded()
     }
 
     private func loadSeedFaces(from asset: AVAsset) async {
@@ -1665,6 +1673,7 @@ public final class MosaicEditorModel: ObservableObject {
         if isPlaying {
             controller.pause()
             isPlaying = false
+            controller.redrawStoppedFrame()
         } else {
             controller.play()
             isPlaying = true

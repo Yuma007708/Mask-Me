@@ -20,22 +20,47 @@ final class DiagPreviewFramesTests: XCTestCase {
         let out = env["MASKME_3DDFA_OUT"].map { URL(fileURLWithPath: $0) } ?? docs.appendingPathComponent("DiagOut")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 
-        ProfileMeshFeature.isEnabled = true
-        XCTAssertNotNil(ProfileMeshResources.service, "3D の資材が無い")
+        XCTAssertNotNil(ProfileMeshResources.directory, "3D の資材が無い")
+        defer { ProfileMeshFeature.isEnabled = false }
+        let times = env["MASKME_DIAG_TIMES"].map { $0.split(separator: ",").compactMap { Double($0) } }
+            ?? [2.4, 2.65, 3.0, 4.3]
         let duration = CMTimeGetSeconds(try await AVURLAsset(url: video).load(.duration))
-        let model = MosaicEditorModel(mode: .video, recents: RecentItemsStore())
-        model.load(videoURL: video)
-        for _ in 0..<300 where model.isLoading { try await Task.sleep(nanoseconds: 100_000_000) }
-        model.addMosaicRange(for: .face)
-        await model.seedFacesIfNeeded()
-        // 2 周する。2 周目は検出キャッシュに当たる（実機で鼻・口が出ていた状態）。
-        for pass in 1...2 {
-            for time in [2.4, 2.6, 4.3, 4.5] {
-                model.seekToLatest(position: time / duration)
-                try await Task.sleep(nanoseconds: 3_000_000_000)
-                let png = try XCTUnwrap(model.previewImage?.pngData())
-                try png.write(to: out.appendingPathComponent("p\(pass)_\(time).png"))
+        var rows: [String] = []
+        for flag in [false, true] {
+            ProfileMeshFeature.isEnabled = flag
+            let model = MosaicEditorModel(mode: .video, recents: RecentItemsStore())
+            model.load(videoURL: video)
+            for _ in 0..<300 where model.isLoading { try await Task.sleep(nanoseconds: 100_000_000) }
+            model.addMosaicRange(for: .face)
+            await model.seedFacesIfNeeded()
+            var latest = ""
+            model.previewController?.geometryProbe = { time, faces, meshes in
+                let boxes = faces.map { Self.describe($0.boundingBox) }
+                let meshBoxes = meshes.map { Self.describe(Self.bounds($0)) }
+                latest = "t=\(String(format: "%.3f", time)) faces=\(boxes) meshes=\(meshBoxes)"
             }
+            // 1 周目は初めて止めた状態、2 周目は検出済みのフレームに戻った状態。
+            for pass in 1...2 {
+                for time in times {
+                    model.seekToLatest(position: time / duration)
+                    try await Task.sleep(nanoseconds: 3_000_000_000)
+                    let name = "\(flag ? "on" : "off")\(pass)_\(time)"
+                    try XCTUnwrap(model.previewImage?.pngData()).write(to: out.appendingPathComponent("\(name).png"))
+                    rows.append("\(name) \(latest)")
+                }
+            }
+        }
+        try rows.joined(separator: "\n").write(to: out.appendingPathComponent("geometry.txt"),
+                                                atomically: true, encoding: .utf8)
+    }
+
+    private static func describe(_ box: CGRect) -> String {
+        String(format: "x%.3f-%.3f y%.3f-%.3f", box.minX, box.maxX, box.minY, box.maxY)
+    }
+
+    private static func bounds(_ mesh: ProfileMeshFrame) -> CGRect {
+        mesh.posedUV.reduce(CGRect.null) {
+            $0.union(CGRect(x: CGFloat($1.x), y: CGFloat($1.y), width: 0, height: 0))
         }
     }
 }

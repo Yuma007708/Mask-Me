@@ -75,7 +75,11 @@ public struct ProfileMeshTemplate {
             normalized += rim.posed.map { $0 / size }
             triangles += rim.triangles
         }
-        return ProfileMeshFrame(frontalUV: frontal, posedUV: normalized, triangles: triangles)
+        // 眉より大きく上は覆わない。広げた 3D が髪まで乗り、モザイクが顔からずれて見える。
+        let brows = posed[17..<27].reduce(SIMD2<Float>.zero, +) / 10
+        let clamped = ProfileMeshGeometry.clampedBelowForehead(
+            normalized.map { $0 * size }, brow: brows, chin: posed[8])
+        return ProfileMeshFrame(frontalUV: frontal, posedUV: clamped.map { $0 / size }, triangles: triangles)
     }
 }
 

@@ -182,6 +182,15 @@ final class MosaicPreviewController {
         stopDisplayLink()
     }
 
+    /// 止まった直後に、そのコマを停止中の条件で描き直す。
+    ///
+    /// 描き直さないと、再生中の描画（ライブ検出の遅れ・横顔 3D なし）が画面に残り、
+    /// 停止して見たコマだけモザイクが顔からずれる。
+    func redrawStoppedFrame() {
+        landmarkSmoother.reset()
+        renderCurrentFrame()
+    }
+
     func seek(to position: Double) async {
         // zero-tolerance seek は直近キーフレームからのデコードを強制する。
         // サムネイル生成と重ねないよう占有を宣言する（早期 return でも defer で下がる）。
@@ -272,6 +281,7 @@ final class MosaicPreviewController {
         model?.isPlaying = false
         hasReachedEnd = true
         stopDisplayLink()
+        redrawStoppedFrame()
     }
 
     /// 再生位置が不連続に変わるとき（シーク・composition 差し替え・末尾からの再生し直し）に捨てる

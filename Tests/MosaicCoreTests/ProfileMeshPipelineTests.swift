@@ -70,6 +70,18 @@ final class ProfileMeshPipelineTests: XCTestCase {
         XCTAssertEqual(ProfileMeshSelector.facesToExclude(from: [turned], selected: [turned]).count, 0)
     }
 
+    /// 眉より大きく上（髪）の頂点は額の高さまで下ろす。眉の下と少し上の額は動かさない。
+    func test_pointsAboveForehead_areClamped() {
+        // y は下向き。眉 y=100、あご y=200 → 上限は y=90。
+        let points: [SIMD2<Float>] = [SIMD2(0, 150), SIMD2(3, 95), SIMD2(7, 20)]
+        let clamped = ProfileMeshGeometry.clampedBelowForehead(
+            points, brow: SIMD2(5, 100), chin: SIMD2(5, 200))
+        XCTAssertEqual(clamped[0], points[0])
+        XCTAssertEqual(clamped[1], points[1])
+        XCTAssertEqual(clamped[2].x, 7, accuracy: 0.001)
+        XCTAssertEqual(clamped[2].y, 90, accuracy: 0.001)
+    }
+
     func test_feature_isOffByDefault() {
         let saved = UserDefaults.standard.object(forKey: ProfileMeshFeature.defaultsKey)
         defer { UserDefaults.standard.set(saved, forKey: ProfileMeshFeature.defaultsKey) }

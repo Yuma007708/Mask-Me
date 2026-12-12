@@ -271,6 +271,11 @@ import Metal
 /// 単一トラック・audioMix 無し）なら元トラックをそのまま（再エンコードせず）保持し、それ以外は
 /// AAC 再エンコードする（判定は `AudioExportPipeline.decide` の 1 箇所）。
 public final class VideoMosaicExporter: @unchecked Sendable {
+    #if DEBUG
+    /// 診断用: 書き出した 1 フレームごとの（合成時刻, 顔メッシュ, 横顔 3D）。
+    static var geometryProbe: ((Double, [FaceLandmarkSet], [ProfileMeshFrame]) -> Void)?
+    #endif
+
     public enum ExportError: Error {
         case noVideoTrack
         case readerSetupFailed
@@ -1326,6 +1331,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         input: AVAssetWriterInput,
         cache: CVMetalTextureCache
     ) throws {
+        #if DEBUG
+        Self.geometryProbe?(textCompositionTime, landmarkSets, profileMeshes)
+        #endif
         guard let inputTexture = MetalTextureUtilities.texture(from: sourceBuffer, cache: cache) else {
             throw ExportError.textureConversionFailed
         }
