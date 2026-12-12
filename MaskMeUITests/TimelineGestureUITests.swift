@@ -147,9 +147,7 @@ final class TimelineGestureUITests: XCTestCase {
     /// レイヤー段（エフェクト・音声・テキスト）は操作面から外してある
     /// （当て板が効いていること）。
     ///
-    /// **空の段でも同じ**でなければならない。新規編集はモザイク区間 0 本で始まる
-    /// ので、種の素材で見えているのは「+ エフェクトを追加」の空段である。
-    /// 当て板を中身のある帯にだけ付けると、空段を払った瞬間だけシークする。
+    /// **区間が無くても同じ**。当て板を中身のある帯にだけ付けると、空の段を払った瞬間だけシークする。
     func test_swipeOnLayerStack_doesNotSeek() {
         let before = currentTime()
         swipeLeft(on: Track.layerStack)
@@ -326,11 +324,15 @@ final class TimelineGestureUITests: XCTestCase {
         app.buttons["一時停止"].tap()
     }
 
-    /// **クリップを選んでも道具は変わらない。**（旧 UI で最も頻繁に段が飛んだ操作）
-    func test_selectingClip_doesNotCloseDockRoute() {
+    /// **クリップを選ぶと「クリップ」ツールのパネルへ切り替わり、顔などへはいつでも戻せる。**
+    /// （ツールバーを 1 本にする設計: 旧 UI は選択で段が飛んだが、いまは切替が明示的で
+    /// 選択中でも道具のボタンは常に押せる）
+    func test_selectingClip_swapsToolbar_andBackReturnsToMosaic() {
         openFaceTab()
         app.otherElements[Track.clipBand].tap()
-        XCTAssertTrue(strengthBar.exists, "クリップを選んだら顔のパネルが消えた")
+        XCTAssertTrue(app.buttons["分割"].waitForExistence(timeout: 5), "クリップを選んでも操作が出ない")
+        app.buttons["選択解除"].tap()
+        XCTAssertTrue(strengthBar.waitForExistence(timeout: 5), "選択を外しても顔のパネルへ戻れない")
     }
 
     /// 矩形の段の「完了」は 1 回で最上段（顔のパネル）へ戻す。
@@ -371,14 +373,14 @@ final class TimelineGestureUITests: XCTestCase {
     /// ドックで「モザイク」→「矩形」へ降りる。
     private func openRectangleRoute() {
         openMosaicMenu()
-        let rect = app.buttons["矩形"]
-        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「矩形」が無い")
+        let rect = app.buttons["範囲を指定"]
+        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「範囲を指定」が無い")
         rect.tap()
     }
 
     /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let face = app.buttons["顔"]
+        let face = app.buttons["モザイク"]
         XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
         face.tap()
     }

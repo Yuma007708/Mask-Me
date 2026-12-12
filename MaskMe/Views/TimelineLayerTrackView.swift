@@ -103,15 +103,6 @@ struct TimelineLayerTrackView: View {
     @ObservedObject var trimPreviewRelay: TimelineTrimPreviewRelay
     @Binding var selectedRangeID: UUID?
     let onCommit: (TimelineInteraction) -> Void
-    /// 本体ドラッグが縦方向に確定したときの中継先（`VideoTimelineLayerViewport` の
-    /// `updateLayerScroll(translationHeight:)` / `endLayerScrollDrag()`）。
-    ///
-    /// このトラックは `.highPriorityGesture` で自分の上のタッチを先取りするため
-    /// （端ハンドルと同じ配線）、祖先の段送りジェスチャ（`layerScrollGesture`）はモザイク段の
-    /// 上のタッチを一切受け取れない。縦方向に確定したフレームだけこれを呼んで、
-    /// 段送りの算術は 1 箇所（`TimelineLayerScrollMath`）に保ったまま見え方を合わせる。
-    let onVerticalDrag: (CGFloat) -> Void
-    let onVerticalDragEnded: () -> Void
     /// `.text` の段の帯ラベルを「テキスト」「ステッカー」へ出し分けるための材料。
     ///
     /// **`TimelineApplySpan` には表示専用フィールドを足さない。** `.mosaic` / `.audio`
@@ -120,12 +111,12 @@ struct TimelineLayerTrackView: View {
     /// `TextItem.id`）で `model.timeline.textItems` を引く。`.mosaic` / `.audio` の
     /// 段では既定の空配列のままでよい。
     var textItems: [TextItem] = []
+    /// 段の高さ（当たり判定）と、そこに描く帯の太さ。モザイクの段は細い帯だけを見せる。
+    var rowHeight = TimelineMetrics.applyTrackHeight
+    var barHeight = TimelineMetrics.applyTrackHeight
 
     @GestureState private var draft: ApplyDraft?
     @GestureState private var moveState: MoveGestureState?
-    /// `moveState` が縦方向へ確定している間 `true`。nil へ戻った瞬間に
-    /// `onVerticalDragEnded()` を 1 回だけ呼ぶための後始末フラグ。
-    @State private var isForwardingVerticalDrag = false
     /// 吸着ハプティクスの前回値保持（`TimelineSnapHaptics` の doc 参照）。
     @State private var haptics = TimelineSnapHaptics()
     /// 最後に成立したドラッグの記述（UI テストの切り分け用。`timeline.diag` として読める）。
@@ -135,10 +126,8 @@ struct TimelineLayerTrackView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(TimelinePalette.applyTrackBackground)
-                .frame(width: max(geometry.width(forDuration: totalDuration), 1),
-                       height: TimelineMetrics.applyTrackHeight)
-            if displaySpans.isEmpty { emptyHint }
+                .fill(barHeight < rowHeight ? .clear : TimelinePalette.applyTrackBackground)
+                .frame(width: max(geometry.width(forDuration: totalDuration), 1), height: rowHeight)
             ForEach(displaySpans) { span in
                 spanView(span)
             }
@@ -155,34 +144,7 @@ struct TimelineLayerTrackView: View {
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("timeline.diag")
         }
-        .frame(height: TimelineMetrics.applyTrackHeight, alignment: .topLeading)
-        // `moveState` が縦方向へ確定している間だけ段送りへ中継し、方向が抜けた
-        // （＝ジェスチャの終了・中断、または未確定へ戻った）瞬間に 1 回だけ後始末する。
-        // `.updating` の中では書かない（`TimelineClipBandView` の同種コメント参照:
-        // body 再評価 → ジェスチャ再生成 → `@GestureState` リセットの経路に乗るため）。
-        .onChange(of: moveState) { newState in
-            if let newState, newState.axis == .vertical {
-                isForwardingVerticalDrag = true
-                onVerticalDrag(CGFloat(newState.verticalTranslation))
-            } else if isForwardingVerticalDrag {
-                isForwardingVerticalDrag = false
-                onVerticalDragEnded()
-            }
-        }
-    }
-
-    /// 区間が 1 つも無いときに、この段が何の段かを示す。
-    ///
-    /// 薄い帯だけだと**空の段は存在しないのと同じ**に見え、「モザイクを掛ける
-    /// 区間をここに置ける」ことが読めない。ビューポート幅に依存させず左端へ置く
-    /// （この段は横スクロールする中身の一部なので、追えば必ず見つかる）。
-    private var emptyHint: some View {
-        Label("モザイク", systemImage: "squareshape.split.3x3")
-            .font(TimelinePalette.hintFont)
-            .foregroundStyle(TimelinePalette.secondaryText)
-            .padding(.horizontal, 8)
-            .frame(height: TimelineMetrics.applyTrackHeight)
-            .allowsHitTesting(false)
+        .frame(height: rowHeight, alignment: .topLeading)
     }
 
     /// 表示用スパン。クリップ帯のトリム下書き中は帯と同じ量だけ平行移動させる
@@ -200,13 +162,14 @@ struct TimelineLayerTrackView: View {
         let width = geometry.width(forDuration: bounds.end - bounds.start)
         let isSelected = selectedRangeID == span.rangeID
 
-        RoundedRectangle(cornerRadius: 3)
+        RoundedRectangle(cornerRadius: min(5, barHeight / 2))
             .fill(TimelineLayerAppearance.fill(for: span.kind, isSelected: isSelected))
             .overlay(
-                RoundedRectangle(cornerRadius: 3)
+                RoundedRectangle(cornerRadius: min(5, barHeight / 2))
                     .strokeBorder(isSelected ? TimelinePalette.selection : .white.opacity(0.18), lineWidth: 1)
             )
-            .frame(width: max(width, 3), height: TimelineMetrics.applyTrackHeight)
+            .frame(width: max(width, 3), height: barHeight)
+            .frame(height: rowHeight)
             // **識別子・ラベルは帯そのものへ付ける**（overlay を重ねる前）。
             // 一番外側へ付けると帯と両端のつまみが 1 つの要素へ畳まれ、
             // つまみの識別子（`timeline.applySpan.handle.*`）が外から見えなくなる。
@@ -264,7 +227,7 @@ struct TimelineLayerTrackView: View {
         let available = width - inset * 2
         if available >= Self.minimumMoveGrabWidth {
             Color.clear
-                .frame(width: available, height: TimelineMetrics.applyTrackHeight)
+                .frame(width: available, height: rowHeight)
                 .contentShape(Rectangle())
                 .highPriorityGesture(moveGesture(span))
         }
@@ -284,7 +247,9 @@ struct TimelineLayerTrackView: View {
         let sticker = isSticker(span)
         let label = TimelineLayerAppearance.label(for: span.kind, isSticker: sticker)
         let systemImage = TimelineLayerAppearance.systemImage(for: span.kind, isSticker: sticker)
-        if width >= leading + 52 {
+        if barHeight < 16 {
+            EmptyView()
+        } else if width >= leading + 52 {
             Label(label, systemImage: systemImage)
                 .font(TimelinePalette.badgeFont)
                 .foregroundStyle(.white)
@@ -308,7 +273,7 @@ struct TimelineLayerTrackView: View {
     private func edgeHandle(_ span: TimelineApplySpan, edge: TimelineTrimEdge) -> some View {
         Rectangle()
             .fill(TimelinePalette.selection)
-            .frame(width: TimelineMetrics.handleWidth, height: TimelineMetrics.applyTrackHeight)
+            .frame(width: TimelineMetrics.handleWidth, height: rowHeight)
             .contentShape(Rectangle())
             // **当たり判定は自分の区間の内側へだけ広げる**（クリップ帯のつまみと同じ理由）。
             // 中央揃えだと隣の区間の上へ 12pt はみ出し、境界付近をタップしても

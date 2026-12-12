@@ -44,6 +44,44 @@ final class ProfileMeshPipelineTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(ProfileMeshSelector.yawDegrees(landmarks(nose: 0.5))), 0, accuracy: 1e-3)
     }
 
+    /// 478 点が取れていても横を向いた顔は、3D の当て直し対象に残す（MediaPipe の覆いは鼻先・口・あごが欠けるため）。
+    func test_turnedFaces_areNotExcludedFromProfileCandidates() {
+        let front = landmarks(nose: 0.5), slight = landmarks(nose: 0.52), turned = landmarks(nose: 0.58)
+        let excluded = ProfileMeshSelector.facesToExclude(from: [front, slight, turned])
+        XCTAssertEqual(excluded.count, 2, "正面と軽い向きは従来経路のまま、大きく向いた顔は 3D も掛ける")
+        XCTAssertFalse(excluded.contains(where: { $0.points[1].x == turned.points[1].x }))
+    }
+
+    /// 顔の肌がほとんど無い候補（胸・腹を顔と誤検出した枠）には 3D メッシュを出さない。
+    func test_candidateWithoutFaceSkin_isRejected() {
+        // 左半分だけが顔の肌の 100×100 マスク。
+        let bytes = (0..<10_000).map { UInt8($0 % 100 < 50 ? 1 : 0) }
+        let mask = ProfileSkinMask(bytes: bytes, width: 100, height: 100, originX: 0, originY: 0)
+        XCTAssertTrue(ProfileMeshSelector.isFaceCandidate(mask: mask, pixelBox: [0, 0, 100, 100]))
+        XCTAssertFalse(ProfileMeshSelector.isFaceCandidate(mask: mask, pixelBox: [60, 0, 100, 100]))
+        XCTAssertTrue(ProfileMeshSelector.isFaceCandidate(mask: nil, pixelBox: [60, 0, 100, 100]),
+                      "肌判定が使えないときは覆う側に倒す")
+    }
+
+    /// 顔の選択から外した顔は、横を向いていても 3D で覆い直さない。
+    func test_unselectedTurnedFace_staysExcluded() {
+        let turned = landmarks(nose: 0.67)
+        XCTAssertEqual(ProfileMeshSelector.facesToExclude(from: [turned], selected: []).count, 1)
+        XCTAssertEqual(ProfileMeshSelector.facesToExclude(from: [turned], selected: [turned]).count, 0)
+    }
+
+    /// 眉より大きく上（髪）の頂点は額の高さまで下ろす。眉の下と少し上の額は動かさない。
+    func test_pointsAboveForehead_areClamped() {
+        // y は下向き。眉 y=100、あご y=200 → 上限は y=90。
+        let points: [SIMD2<Float>] = [SIMD2(0, 150), SIMD2(3, 95), SIMD2(7, 20)]
+        let clamped = ProfileMeshGeometry.clampedBelowForehead(
+            points, brow: SIMD2(5, 100), chin: SIMD2(5, 200))
+        XCTAssertEqual(clamped[0], points[0])
+        XCTAssertEqual(clamped[1], points[1])
+        XCTAssertEqual(clamped[2].x, 7, accuracy: 0.001)
+        XCTAssertEqual(clamped[2].y, 90, accuracy: 0.001)
+    }
+
     func test_feature_isOffByDefault() {
         let saved = UserDefaults.standard.object(forKey: ProfileMeshFeature.defaultsKey)
         defer { UserDefaults.standard.set(saved, forKey: ProfileMeshFeature.defaultsKey) }

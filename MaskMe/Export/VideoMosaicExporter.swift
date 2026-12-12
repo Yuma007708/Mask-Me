@@ -271,6 +271,11 @@ import Metal
 /// 単一トラック・audioMix 無し）なら元トラックをそのまま（再エンコードせず）保持し、それ以外は
 /// AAC 再エンコードする（判定は `AudioExportPipeline.decide` の 1 箇所）。
 public final class VideoMosaicExporter: @unchecked Sendable {
+    #if DEBUG
+    /// 診断用: 書き出した 1 フレームごとの（合成時刻, 顔メッシュ, 横顔 3D）。
+    static var geometryProbe: ((Double, [FaceLandmarkSet], [ProfileMeshFrame]) -> Void)?
+    #endif
+
     public enum ExportError: Error {
         case noVideoTrack
         case readerSetupFailed
@@ -1286,7 +1291,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
                 cachedLandmarkSets = filterToSelected(detected, targets: frame.selectedFaceTargets,
                                                       signatures: [])
             }
-            profileMeshes = makeProfileMeshes(in: frame.sourceBuffer, excluding: knownFaces)
+            profileMeshes = makeProfileMeshes(
+                in: frame.sourceBuffer,
+                excluding: ProfileMeshSelector.facesToExclude(from: knownFaces, selected: cachedLandmarkSets))
             // 描画直前の EMA。検出更新のタイミング（= 位置が変わりうる瞬間）にだけかける。
             cachedLandmarkSets = landmarkSmoother.smooth(cachedLandmarkSets)
         } else {
@@ -1324,6 +1331,9 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         input: AVAssetWriterInput,
         cache: CVMetalTextureCache
     ) throws {
+        #if DEBUG
+        Self.geometryProbe?(textCompositionTime, landmarkSets, profileMeshes)
+        #endif
         guard let inputTexture = MetalTextureUtilities.texture(from: sourceBuffer, cache: cache) else {
             throw ExportError.textureConversionFailed
         }
@@ -1428,6 +1438,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         return landmarker.profileCandidateBoxes(in: image, excluding: known).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = landmarker.profileSkinMask(in: image, around: box)
+            guard ProfileMeshSelector.isFaceCandidate(mask: skin, pixelBox: pixelBox) else { return [] }
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
         }
     }

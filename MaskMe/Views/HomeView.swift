@@ -51,6 +51,8 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppTheme.background)
         .navigationTitle("Mask Me")
+        // 大きい見出しは引っ張ると拡大して、固定の「新しく作る」に重なる（実機で発生）。
+        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("新しく作る", isPresented: $showCreateSheet, titleVisibility: .visible) {
             Button("写真を選ぶ") { pickerFilter = .images }
             Button("動画を選ぶ") { pickerFilter = .videos }

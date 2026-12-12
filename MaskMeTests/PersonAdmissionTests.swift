@@ -55,6 +55,65 @@ final class PersonAdmissionTests: XCTestCase {
         }
     }
 
+    // MARK: - 振り向いた同じ人が 2 つのサムネイルになる件
+
+    private func admitSignedFace(_ model: MosaicEditorModel, at center: (Double, Double), sourceID: UUID) {
+        let signature = makeSignature(axis: 7)
+        for t in [0.0, 0.5, 1.0] {
+            model.admitEmergingPersons(faces: [fakeFace(cx: center.0, cy: center.1)],
+                                       signatures: [signature],
+                                       sourceID: sourceID, sourceTime: t, frame: UIImage())
+        }
+    }
+
+    private func unsignedTarget(_ model: MosaicEditorModel, at center: (Double, Double),
+                                sourceID: UUID, selected: Bool = true) {
+        var t = target(cx: center.0, cy: center.1, personID: nil, isSelected: selected)
+        t.sourceID = sourceID
+        model.detectedFaces.append(t)
+    }
+
+    /// 同じ場所に居る署名なしの選択済みターゲットへ人物IDを付けて 1 つにまとめる（件数は増えない）。
+    func test_admit_adoptsNearbyUnsignedSelectedTarget() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.52, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 1)
+        XCTAssertNotNil(model.detectedFaces[0].personID)
+        XCTAssertTrue(model.detectedFaces[0].isSelected)
+    }
+
+    /// 離れた別人はまとめない（すれ違い・近づきの手前）。
+    func test_admit_doesNotAdoptFarTarget() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.2, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.5, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 2)
+        XCTAssertNil(model.detectedFaces[0].personID)
+    }
+
+    /// 近くに署名なしが 2 件あって曖昧なら、まとめずに別のサムネイルとして足す。
+    func test_admit_doesNotAdoptWhenAmbiguous() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.49, 0.5), sourceID: source)
+        unsignedTarget(model, at: (0.53, 0.5), sourceID: source)
+        admitSignedFace(model, at: (0.51, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 3)
+    }
+
+    /// 未選択の顔へは混ぜない／別素材の顔へは混ぜない。
+    func test_admit_doesNotAdoptUnselectedOrOtherSource() {
+        let model = makeModel()
+        let source = UUID()
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: source, selected: false)
+        unsignedTarget(model, at: (0.5, 0.5), sourceID: UUID())
+        admitSignedFace(model, at: (0.5, 0.5), sourceID: source)
+        XCTAssertEqual(model.detectedFaces.count, 3)
+    }
+
     // MARK: - Step 2: 署名を測ったフレームの配線
 
     /// **ライブ検出の間引き**: 0.5s（`signatureIntervalSec`）未満の間隔で2回投げたとき、
@@ -288,6 +347,43 @@ final class PersonAdmissionTests: XCTestCase {
                       "undo で追加された顔が消えている")
         XCTAssertEqual(model.detectedFaces.first { $0.id == newID }?.isSelected, true,
                        "undo で追加された顔の選択が外れている")
+    }
+
+    /// 下書き復元（または「掛ける」状態での読み込み）は `load` が顔探しを走らせ、同時にドックの
+    /// `.task` が `seedFacesIfNeeded` を呼ぶ。**2 回走ると同じ顔が 2 件入り、サムネが 2 つになる**
+    /// （実機で発生）。どちらから呼んでも顔探しは 1 回だけであること。
+    func test_concurrentSeedAndLoad_doesNotDuplicateFaces() async throws {
+        guard FixtureLoader.modelPath() != nil,
+              let url = FixtureLoader.videoURL(named: "sample_face") else {
+            throw XCTSkip("fixture が無い")
+        }
+        let model = MosaicEditorModel(mode: .video, recents: RecentItemsStore())
+        model.faceMosaicOn = true   // 下書き復元と同じく、load が自分で顔探しをする条件
+        model.load(videoURL: url)
+        // ドックの `.task` と同じ呼び方（読み込みより先に走る）。
+        await model.seedFacesIfNeeded()
+        for _ in 0..<100 where model.isLoading {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try XCTSkipIf(model.detectedFaces.isEmpty, "fixture の先頭で顔が見つからない")
+        XCTAssertEqual(model.detectedFaces.count, 1, "同じ顔が重複して一覧に入った")
+    }
+
+    func test_removingOverlappingFaces_mergesSameFaceOnly() {
+        func face(_ x: Float, _ y: Float, size: Float = 0.2) -> FaceLandmarkSet {
+            FaceLandmarkSet(points: [FaceLandmark(x: x, y: y, z: 0),
+                                     FaceLandmark(x: x + size, y: y + size, z: 0)], confidence: 1)
+        }
+        // ほぼ同じ枠 = 1 件にまとめる。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.3, 0.3), face(0.31, 0.31)], existing: []).count, 1)
+        // 近くに並んだ別人（枠が少し重なる程度）はまとめない。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.30, 0.3), face(0.42, 0.3)], existing: []).count, 2)
+        // すでに一覧にある顔と同じものは足さない。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.3, 0.3)], existing: [face(0.3, 0.3)]).count, 0)
     }
 }
 

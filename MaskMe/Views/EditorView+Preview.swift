@@ -61,15 +61,29 @@ extension EditorView {
                 TextOverlayEditView(model: model, styleSheetItemID: $textStyleItemID,
                                     geometry: geometry)
 
-                if model.mode == .video {
-                    VStack {
-                        HStack {
-                            Spacer()
-                            TrackingBadge(status: model.status)
-                                .padding(12)
-                        }
+                // 追従状態の表示（「探索中 0%」など）は出さない。顔の探索・追従そのものは従来どおり
+                // `model.status` が持つ（診断用。画面には出さない）。
+
+                // 顔の枠の表示切替（右上）。写真・動画とも。
+                VStack {
+                    HStack {
                         Spacer()
+                        FaceFrameToggleButton().padding(8)
                     }
+                    Spacer()
+                }
+
+                // 顔の先行解析の進み具合（下端の細い線）。終わるまでは再生の追従が粗いことを知らせる。
+                if let progress = model.analysisProgress {
+                    VStack {
+                        Spacer()
+                        ProgressView(value: progress)
+                            .progressViewStyle(.linear)
+                            .tint(.white)
+                            .accessibilityLabel("顔を解析中")
+                            .accessibilityIdentifier("editor.analysisProgress")
+                    }
+                    .allowsHitTesting(false)
                 }
 
                 // 合成の作り直しが長引いているときだけ出す待ち表示。

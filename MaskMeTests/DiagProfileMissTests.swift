@@ -366,6 +366,18 @@ final class DiagProfileMissTests: XCTestCase {
         defer { ProfileMeshFeature.isEnabled = false }
         let off = try render(flag: false)
         let on = try render(flag: true)
+        // 速度: 2 回目以降（モデル読み込み済み）の写真 1 枚あたりの 3D 当てはめ込みの所要時間。
+        ProfileMeshFeature.isEnabled = true
+        let model = MosaicEditorModel(mode: .photo, recents: RecentItemsStore())
+        let t0 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<5 { model.load(image: image) }
+        print(String(format: "[3DDFA-APP] load(image:) 5回 平均 %.0f ms（3D込み）",
+                     (CFAbsoluteTimeGetCurrent() - t0) / 5 * 1000))
+        ProfileMeshFeature.isEnabled = false
+        let t1 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<5 { model.load(image: image) }
+        print(String(format: "[3DDFA-APP] load(image:) 5回 平均 %.0f ms（3Dなし）",
+                     (CFAbsoluteTimeGetCurrent() - t1) / 5 * 1000))
         try XCTUnwrap(off.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_off.png"))
         try XCTUnwrap(on.pngData()).write(to: URL(fileURLWithPath: out).appendingPathComponent("app_on.png"))
     }
@@ -425,7 +437,7 @@ final class DiagProfileMissTests: XCTestCase {
             throw XCTSkip("MASKME_3DDFA_DIR / _VIDEO / _OUT が未設定、または face_landmarker.task が無い")
         }
         defer { ProfileMeshFeature.isEnabled = false }
-        let times: [Double] = [2.2, 2.4, 2.5, 2.7, 3.2, 4.0]
+        let times: [Double] = (54...149).map { Double($0) / 30 }   // 横顔（2 秒台）と正面（4 秒台）
         for flag in [false, true] {
             ProfileMeshFeature.isEnabled = flag
             let asset = AVURLAsset(url: URL(fileURLWithPath: video))
@@ -451,9 +463,85 @@ final class DiagProfileMissTests: XCTestCase {
                     at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
                       let png = UIImage(cgImage: cg).pngData() else { continue }
                 try png.write(to: URL(fileURLWithPath: out)
-                    .appendingPathComponent("\(flag ? "on" : "off")_\(String(format: "%.1f", time)).png"))
+                    .appendingPathComponent("\(flag ? "on" : "off")_\(String(format: "%.3f", time)).png"))
             }
         }
+    }
+
+    /// **診断**: 検証動画で、同じ人の署名の類似度が向きでどう落ちるか（サムネが2つに割れる原因の実測）。
+    /// 先頭で見つかった顔の署名を基準に、各時刻の顔の（向き, 品質ゲート通過か, 類似度）を出す。
+    @MainActor
+    func test_Diag_signatureSimilarityByYaw() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let video = env["MASKME_3DDFA_VIDEO"], let modelPath = FixtureLoader.modelPath() else {
+            throw XCTSkip("MASKME_3DDFA_VIDEO が未設定、または face_landmarker.task が無い")
+        }
+        let provider = FaceSignatureProvider.shared
+        try XCTSkipUnless(provider.isAvailable, "sface が無い")
+        let asset = AVURLAsset(url: URL(fileURLWithPath: video))
+        let duration = CMTimeGetSeconds(try await asset.load(.duration))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let scanner = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .video)
+        var reference: FaceSignature?
+        var time = 0.0
+        while time < min(duration, 6) {
+            defer { time += 0.1 }
+            guard let cg = try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600),
+                                                      actualTime: nil) else { continue }
+            let image = UIImage(cgImage: cg)
+            guard let face = scanner.landmarks(in: image, timestampMs: Int(time * 1000)) else {
+                print("[SIGDIAG] t=\(String(format: "%.3f", time)) 検出なし")
+                continue
+            }
+            let yaw = ProfileMeshSelector.yawDegrees(face).map { String(format: "%.0f", $0) } ?? "-"
+            let measured = provider.measure(face, in: image)
+            let raw = provider.signature(for: face, in: image)
+            if reference == nil, let sig = measured.signature { reference = sig }
+            let sim = reference.flatMap { ref in raw.map { String(format: "%.2f", ref.similarity(to: $0)) } } ?? "-"
+            print("[SIGDIAG] t=\(String(format: "%.3f", time)) yaw=\(yaw) 品質通過=\(measured.signature != nil) 類似度=\(sim)")
+        }
+    }
+
+    /// **診断**: 時刻ごとの 478 点の向き・3D の候補枠・出来たメッシュ数。
+    @MainActor
+    func test_Diag_profileCandidatesByTime() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let video = env["MASKME_3DDFA_VIDEO"], let modelPath = FixtureLoader.modelPath(),
+              env[ProfileMeshResources.directoryEnvironmentKey] != nil else {
+            throw XCTSkip("環境変数が未設定")
+        }
+        ProfileMeshFeature.isEnabled = true
+        defer { ProfileMeshFeature.isEnabled = false }
+        let service = try XCTUnwrap(ProfileMeshResources.service)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: video)))
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let scanner = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+        for step in 20...49 {
+            let time = Double(step) / 10
+            let cg = try generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
+            let image = UIImage(cgImage: cg)
+            let faces = scanner.allLandmarks(in: image)
+            let (w, h) = (CGFloat(cg.width), CGFloat(cg.height))
+            let yaws = faces.map { String(format: "%.0f", ProfileMeshSelector.yawDegrees($0) ?? -1) }
+            print(String(format: "[DIAG-YAW] t=%.1f yaw=\(yaws.joined(separator: ","))", time))
+            for box in scanner.profileCandidateBoxes(in: image, excluding: []) {
+                let skin = scanner.profileSkinMask(in: image, around: box)
+                var hit = 0
+                for gx in 0..<20 {
+                    for gy in 0..<20 where skin?.contains(
+                        Int((box.minX + box.width * (CGFloat(gx) + 0.5) / 20) * w),
+                        Int((box.minY + box.height * (CGFloat(gy) + 0.5) / 20) * h)) == true { hit += 1 }
+                }
+                print(String(format: "[DIAG] t=%.1f faces=%d box y=%.2f-%.2f x=%.2f-%.2f faceSkin=%.2f",
+                             time, faces.count, box.minY, box.maxY, box.minX, box.maxX, Double(hit) / 400))
+            }
+        }
+        _ = service
     }
 
     private static func scaled(_ image: UIImage, factor: CGFloat) -> UIImage? {

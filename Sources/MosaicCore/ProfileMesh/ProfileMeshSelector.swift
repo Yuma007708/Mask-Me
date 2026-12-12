@@ -27,6 +27,52 @@ public enum ProfileMeshSelector {
     /// 余裕を見て早めに切り替える。
     public static let yawThresholdDegrees: Float = 50
 
+    /// 3D の当て直しで MediaPipe の覆いも併せて掛ける向き（度）。これを超えた顔は、478 点が取れていても
+    /// 鼻先・唇・あごの輪郭が欠けることがあるので、3D メッシュを**重ねる**（覆い過ぎは許容）。
+    /// 実測では正面の顔が 9〜17°、横を向いた区間が 20〜44°。低くすると正面に 3D が一瞬だけ出てガタつく。
+    public static let unionThresholdDegrees: Float = 19
+
+    /// 3D の当て直し対象から外してよい顔（＝478 点の覆いだけで足りる、正面寄りの顔）。
+    public static func facesToExclude(from faces: [FaceLandmarkSet]) -> [FaceLandmarkSet] {
+        faces.filter { !shouldUseProfileMesh(landmarks: $0, thresholdDegrees: unionThresholdDegrees) }
+    }
+
+    /// 上に加えて、顔の選択から外した顔（`selected` に無いもの）も当て直さない。
+    public static func facesToExclude(
+        from faces: [FaceLandmarkSet], selected: [FaceLandmarkSet]
+    ) -> [FaceLandmarkSet] {
+        let turnedAway = facesToExclude(from: faces).map(\.boundingBox)
+        return faces.filter { face in
+            turnedAway.contains(face.boundingBox)
+                || !selected.contains { $0.boundingBox == face.boundingBox }
+        }
+    }
+
+    /// 候補の枠に必要な顔の肌の割合。実測では顔が 0.42 以上、胸を顔と誤検出した枠が 0.01 以下。
+    public static let minimumFaceSkinFraction: Float = 0.1
+
+    /// 2D の補助検出（`augmentWithBBoxDetector`）を捨てる基準。2D の取りこぼしは露出になるので、
+    /// 3D の候補より低くし、顔の肌がほぼ無い枠だけを落とす。
+    public static let supplementFaceSkinFraction: Float = 0.03
+
+    /// 候補の枠が顔らしいか。3D の当てはめは何を渡しても顔の形を返すので、肌判定で胸・腹を落とす。
+    /// 肌判定が使えない（`mask == nil`）ときは覆う側に倒して `true`。
+    public static func isFaceCandidate(
+        mask: ProfileSkinMask?, pixelBox: [Float], minimumFraction: Float = minimumFaceSkinFraction
+    ) -> Bool {
+        guard let mask, pixelBox.count == 4 else { return true }
+        let steps = 20
+        var hit = 0
+        for gx in 0..<steps {
+            for gy in 0..<steps {
+                let x = pixelBox[0] + (pixelBox[2] - pixelBox[0]) * (Float(gx) + 0.5) / Float(steps)
+                let y = pixelBox[1] + (pixelBox[3] - pixelBox[1]) * (Float(gy) + 0.5) / Float(steps)
+                if mask.contains(Int(x), Int(y)) { hit += 1 }
+            }
+        }
+        return Float(hit) / Float(steps * steps) >= minimumFraction
+    }
+
     /// 478 点が無い（外れた）か、向きが大きいときに 3D 経路を使う。
     public static func shouldUseProfileMesh(
         landmarks: FaceLandmarkSet?, thresholdDegrees: Float = yawThresholdDegrees

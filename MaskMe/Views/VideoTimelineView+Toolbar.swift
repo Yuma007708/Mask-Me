@@ -42,13 +42,56 @@ extension VideoTimelineView {
     /// ズームは**どの段でも末尾に置く**（ピンチが使えないときの代替という
     /// アクセシビリティ上の役割があり、落とせない。`zoomItems` の doc 参照）。
     var toolItems: [TimelineToolItem] {
-        toolSelectorItems + commonItems + selectionGroupItems + zoomItems
+        toolRowItems
     }
 
-    /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**で、
-    /// 選択状態に関わらず先頭に固定する（選んだ道具のオプションは真上のパネルに出る）。
+    /// 道具の段（これが画面で唯一のツールバー）。
+    /// 並び: クリップ / 顔 / 背景 / フィルター / 切り抜き / テキスト ｜ 音楽 / 比率 / 追加 ｜ ズーム。
+    /// クリップ・レイヤーの操作（分割・複製・速度…）は**帯を増やさず**、「クリップ」ツールの
+    /// オプションパネル（`clipPanelItems`）へ出す。
+    var toolRowItems: [TimelineToolItem] {
+        [mosaicToolItem] + toolSelectorItems + commonItems
+    }
+
+    /// 「モザイク」ツール（顔・背景・範囲指定の入口）。押すとツールバーが mosaicBarItems に入れ替わる。
+    private var mosaicToolItem: TimelineToolItem {
+        let isMosaic = toolOpen && (videoTool == .face || videoTool == .background) && !clipToolActive
+        return TimelineToolItem(title: "モザイク", systemImage: "square.grid.3x3.fill",
+                                isEnabled: true, role: .mask, isSelected: isMosaic) {
+            if videoTool != .face && videoTool != .background { videoTool = .face }
+            toolOpen = true
+            clipToolActive = false
+        }
+    }
+
+    /// 「モザイク」の階層のツールバー: ‹ / 顔 / 背景 / 範囲を指定（同列の 3 択）。
+    var mosaicBarItems: [TimelineToolItem] {
+        [TimelineToolItem(title: "戻る", systemImage: "chevron.left", isEnabled: true,
+                          role: .neutral) { toolOpen = false },
+         mosaicTargetItem("顔", PhotoTool.face.symbolName, tool: .face),
+         mosaicTargetItem("背景", PhotoTool.background.symbolName, tool: .background),
+         TimelineToolItem(title: "範囲を指定", systemImage: "rectangle.dashed", isEnabled: true,
+                          role: .mask) {
+            model.enterDock(.mosaic)
+            model.enterDock(.rectangle)
+        }]
+    }
+
+    private func mosaicTargetItem(_ title: String, _ symbol: String, tool: PhotoTool) -> TimelineToolItem {
+        TimelineToolItem(title: title, systemImage: symbol, isEnabled: true, role: .mask,
+                         isSelected: videoTool == tool) { videoTool = tool }
+    }
+
+    /// 「クリップ」ツールのオプションパネルに並べる操作（分割・複製・速度・変形・音量・削除）。
+    /// 「フィルター」は道具側にあるので重ねない。選択解除はパネル先頭の × が持つ。
+    var clipPanelItems: [TimelineToolItem] {
+        selectionToolItems.filter { $0.title != "フィルター" }
+    }
+
+    /// 5 つの道具（顔 → 背景 → フィルター → 切り抜き → テキスト）。**写真モードと同じ並び**。
+    /// 選んだ道具のオプションは真上のパネルに出る。
     private var toolSelectorItems: [TimelineToolItem] {
-        PhotoTool.allCases.map { tool in
+        PhotoTool.allCases.filter { $0 != .face && $0 != .background }.map { tool in
             let role: TimelineToolItem.Role
             switch tool {
             case .face, .background: role = .mask
@@ -57,23 +100,18 @@ extension VideoTimelineView {
             }
             return TimelineToolItem(title: tool.title, systemImage: tool.symbolName,
                                     isEnabled: true, role: role,
-                                    isSelected: videoTool == tool) { videoTool = tool }
+                                    isSelected: toolOpen && videoTool == tool && !clipToolActive) {
+                // 選んでいる道具をもう一度押すと閉じる（パネルが消えて、ツールバーだけに戻る）。
+                toolOpen = !(toolOpen && videoTool == tool)
+                videoTool = tool
+                clipToolActive = false
+            }
         }
     }
 
     /// 5 つの道具の右に、仕切りを挟んで並べる項目（音楽・比率・素材の追加）。
     private var commonItems: [TimelineToolItem] {
-        [addAudioItem, aspectRatioItem, addMediaItem]
-    }
-
-    /// クリップ・加工レイヤーを選んでいるときだけ、さらに右へ足す操作
-    /// （分割・複製・速度・変形・音量・削除）。道具の位置は選択で動かない。
-    /// 「フィルター」は道具側にあるので重ねない。
-    var selectionGroupItems: [TimelineToolItem] {
-        guard selectedClip != nil || selectedLayer != nil else { return [] }
-        let items = selectionToolItems.filter { $0.title != "フィルター" }
-        guard let first = items.first else { return [] }
-        return [first.withSeparatorBefore()] + items.dropFirst()
+        [addAudioItem, aspectRatioItem]
     }
 
     /// 選択状態で入れ替わる部分（ズームを除く）。
@@ -132,7 +170,8 @@ extension VideoTimelineView {
     /// 「素材を足す」と同じ段が意味の上でも自然。
     private var aspectRatioItem: TimelineToolItem {
         TimelineToolItem(title: "比率", systemImage: "aspectratio",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .shape) {
+                         isEnabled: !model.timeline.clips.isEmpty, role: .shape,
+                         separatorBefore: true) {
             showAspectRatioSheet = true
         }
     }
@@ -140,7 +179,7 @@ extension VideoTimelineView {
     /// BGM を足す。テキストと同じ理由でツールバーに置く。
     private var addAudioItem: TimelineToolItem {
         TimelineToolItem(title: "音楽", systemImage: "music.note",
-                         isEnabled: canAddTimedItem, role: .audio, separatorBefore: true) {
+                         isEnabled: canAddTimedItem, role: .audio) {
             showAudioPicker = true
         }
     }
@@ -195,29 +234,6 @@ extension VideoTimelineView {
             guard let id = selectedClipID else { return }
             model.duplicateClip(id: id)
         }
-    }
-
-    private var addMediaItem: TimelineToolItem {
-        TimelineToolItem(title: "追加", systemImage: "photo.on.rectangle",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .cut) {
-            showMediaPicker = true
-        }
-    }
-
-    /// ズーム項目。ピンチズームを入れた後もボタンは残す
-    /// （アクセシビリティと、段の再現性 = 同じ倍率へ確実に戻せること）。
-    var zoomItems: [TimelineToolItem] {
-        [
-            TimelineToolItem(title: "縮小", systemImage: "minus.magnifyingglass",
-                             isEnabled: geometry.zoomedOut() != geometry,
-                             role: .neutral, separatorBefore: true) {
-                geometry = geometry.zoomedOut()
-            },
-            TimelineToolItem(title: "拡大", systemImage: "plus.magnifyingglass",
-                             isEnabled: geometry.zoomedIn() != geometry, role: .neutral) {
-                geometry = geometry.zoomedIn()
-            }
-        ]
     }
 
     /// 分割対象のクリップ。**選択が無ければプレイヘッド直下**を対象にする。

@@ -126,6 +126,9 @@ final class PreviewZoomUITests: XCTestCase {
 
         let ratio = app.buttons["比率"]
         XCTAssertTrue(ratio.waitForExistence(timeout: 15), "ドックに「比率」が無い")
+        // 「クリップ」ツールが先頭に増えたぶん、右側の項目は横スクロールの先にある。
+        let screenWidth = app.windows.firstMatch.frame.maxX
+        for _ in 0..<3 where ratio.frame.maxX > screenWidth { app.buttons["テキスト"].swipeLeft() }
         ratio.tap()
         // **要素の型を決め打ちしない**（`TimelineGestureUITests.element(_:)` と同じ理由）。
         let square = app.descendants(matching: .any)
@@ -162,8 +165,8 @@ final class PreviewZoomUITests: XCTestCase {
 
     private func openRectangleRoute() {
         openMosaicMenu()
-        let rect = app.buttons["矩形"]
-        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「矩形」が無い")
+        let rect = app.buttons["範囲を指定"]
+        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「範囲を指定」が無い")
         rect.tap()
         // **段が入れ替わり切るのを待ってから返す。** タップ直後に払うと、まだ前の段の
         // 上を撫でているだけで矩形ができず、「前提: 矩形が 1 個置けていること」で落ちる
@@ -174,7 +177,7 @@ final class PreviewZoomUITests: XCTestCase {
 
     /// 動画の下部は「顔」が選択済みで開く（写真と同じ 5 つの道具）。矩形の入口は顔パネルにある。
     private func openMosaicMenu() {
-        let face = app.buttons["顔"]
+        let face = app.buttons["モザイク"]
         XCTAssertTrue(face.waitForExistence(timeout: 15), "ドックに「顔」が無い")
         face.tap()
     }

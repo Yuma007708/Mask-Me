@@ -391,7 +391,7 @@ public final class MosaicEditorModel: ObservableObject {
     /// 「保存完了」になる。
     @Published public private(set) var isExportSaving = false
     /// 進行中の exporter（キャンセル要求の宛先）。
-    private var activeExporter: VideoMosaicExporter?
+    private(set) var activeExporter: VideoMosaicExporter?
 
     /// 物体マスクの自動追跡が、ハードウェアデコーダを再生（`AVPlayer`）へ明け渡すべきか。
     ///
@@ -844,13 +844,23 @@ public final class MosaicEditorModel: ObservableObject {
     /// 478 点が外れた顔の 3D メッシュを作る共通部（写真・ライブプレビュー）。`faces` は**選択で絞る前**の顔。
     /// 呼び出し側のスレッド制約: `scanner` はそのスレッド（検出キュー等）で使ってよいものを渡す。
     nonisolated static func profileMeshes(
-        scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet]
+        scanner: FaceLandmarking, image: UIImage, faces: [FaceLandmarkSet],
+        unselected: [FaceLandmarkSet] = []
     ) -> [ProfileMeshFrame] {
         guard let service = ProfileMeshResources.service, let cg = image.cgImage else { return [] }
+        #if DEBUG
+        let started = CFAbsoluteTimeGetCurrent()
+        defer {
+            print(String(format: "[MM3D] 1サイクル %.0f ms (%dx%d)", (CFAbsoluteTimeGetCurrent() - started) * 1000,
+                         cg.width, cg.height))
+        }
+        #endif
         let (w, h) = (Float(cg.width), Float(cg.height))
-        return scanner.profileCandidateBoxes(in: image, excluding: faces).flatMap { box -> [ProfileMeshFrame] in
+        return scanner.profileCandidateBoxes(
+            in: image, excluding: ProfileMeshSelector.facesToExclude(from: faces) + unselected).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = scanner.profileSkinMask(in: image, around: box)
+            guard ProfileMeshSelector.isFaceCandidate(mask: skin, pixelBox: pixelBox) else { return [] }
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
         }
     }
@@ -858,9 +868,22 @@ public final class MosaicEditorModel: ObservableObject {
     /// ライブプレビュー用: 直近のライブ検出に付けて作った 3D メッシュ（合成時刻つき）。
     /// 表示は `profileMeshesForRendering(at:)` が鮮度を見て返す（シークで古い絵が残らないように）。
     var liveProfileMeshes: (time: Double, meshes: [ProfileMeshFrame])?
+    /// 全コマの先行解析（`+Analysis`）。素材ID・素材時刻で引く。
+    var analysisTracks: [UUID: AnalysisTrack] = [:]
+    var analyzedSourceIDs: Set<UUID> = []
+    var analysisTask: Task<Void, Never>?
+    /// 先行解析の進み具合（0〜1）。解析していない間は nil。
+    @Published var analysisProgress: Double?
+    /// 検出済みフレーム向けの 3D だけの計算が走っている間 `true`（`submitPreviewFrameForProfile`）。
+    var profileMeshInFlight = false
 
     /// 合成時刻 `t` のプレビューに重ねる横顔メッシュ。作った時刻から 0.35 秒以内のものだけ。
     func profileMeshesForRendering(at t: Double) -> [ProfileMeshFrame] {
+        // 解析済みのコマは再生中も停止中も同じ結果を載せる（全コマ連続なので跳ねない）。
+        if faceMosaicOn, let analyzed = analyzedProfileMeshes(at: t) { return analyzed }
+        // 解析前の再生中は載せない。3D は検出のたびに独立に当てはめるので、出たり消えたりして
+        // モザイクが跳ねる（実測: 95% 点の移動量が 11px → 72px）。停止・シーク中と書き出しで使う。
+        guard !isPlaying else { return [] }
         guard faceMosaicOn, let live = liveProfileMeshes, abs(live.time - t) <= 0.35 else { return [] }
         return live.meshes
     }
@@ -887,11 +910,13 @@ public final class MosaicEditorModel: ObservableObject {
         // 素材を入れ替える経路の冒頭で打ち切る（世代ガードでも捨てられるが、
         // 打ち切らないと無駄なデコードが走り続ける）。
         cancelRegionSeeding()
+        cancelAnalysis()
         objectMasks = []
         // 矩形を捨てるので ON/OFF も既定へ（写真側と同じ理由）。
         objectMosaicOn = true
         // 素材が変わるので顔探しはやり直し（次に顔の段へ入ったときに走る）。
         didSeedFaces = false
+        seedFacesTask = nil
         // 新しい素材を読み込むので顔は一旦空にする。**初期スキャンが非同期になった**
         // （下の Task）ため、ここで空にしないと「前の素材の顔が残ったまま復元が走る」
         // 窓ができる。スキャン結果はこの空の列へ**追記**される（`loadSeedFaces` の doc）。
@@ -927,7 +952,7 @@ public final class MosaicEditorModel: ObservableObject {
             // （`seedFacesIfNeeded` が顔の段に入った時点で走らせる）。
             // 下書き復元は保存時の顔選択を結び直す必要があるので、ここで走らせる。
             if mode == .photo || pendingTimelineRestore != nil || faceMosaicOn {
-                await loadSeedFaces(from: asset)
+                await seedFacesIfNeeded()
             } else {
                 // 顔を出さないぶん、素材の絵だけは先に見せる
                 // （`loadSeedFaces` の末尾がやっているのと同じ役割）。
@@ -1055,9 +1080,14 @@ public final class MosaicEditorModel: ObservableObject {
     /// 素材を確認したいだけの人に、掛ける前提の待ち時間を負わせないため。
     /// 写真モードと下書き復元は開いた時点で必要なので `load` から直接呼ぶ。
     func seedFacesIfNeeded() async {
+        // 走っている探索があれば**それを待つだけ**（2 回走ると同じ顔が 2 件入る）。
+        if let task = seedFacesTask { await task.value; return }
         guard !didSeedFaces, let asset = videoAsset else { return }
         didSeedFaces = true
-        await loadSeedFaces(from: asset)
+        let task = Task { await loadSeedFaces(from: asset) }
+        seedFacesTask = task
+        await task.value
+        startAnalysisIfNeeded()
     }
 
     private func loadSeedFaces(from asset: AVAsset) async {
@@ -1066,7 +1096,8 @@ public final class MosaicEditorModel: ObservableObject {
         didSeedFaces = true
 
         let scan = await scanSeedFaces(of: asset, firstFrame: frame)
-        let faces = scan.faces
+        let faces = Self.removingOverlappingFaces(
+            scan.faces, existing: detectedFaces.filter { $0.sourceID == currentSourceID }.map(\.landmarks))
         let seedFrame = scan.frame
         let seedTime = scan.time
 
@@ -1644,6 +1675,7 @@ public final class MosaicEditorModel: ObservableObject {
         if isPlaying {
             controller.pause()
             isPlaying = false
+            controller.redrawStoppedFrame()
         } else {
             controller.play()
             isPlaying = true
@@ -1903,6 +1935,8 @@ public final class MosaicEditorModel: ObservableObject {
     /// 一度だけ走らせるための目印（`seedFacesIfNeeded`）。素材を差し替える
     /// `load(videoURL:)` で false に戻す。
     var didSeedFaces = false
+    /// 走っている顔探し（`seedFacesIfNeeded` が二重に走らせないための目印）。
+    private var seedFacesTask: Task<Void, Never>?
 
     /// 下書きの復元内容を予約する。`load(videoURL:)` の**前**に呼ぶこと。
     ///

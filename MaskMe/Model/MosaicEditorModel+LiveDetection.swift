@@ -156,6 +156,8 @@ extension MosaicEditorModel {
         // 判断を後ろへ回すと間引きが効かない）。フロー橋渡し由来の顔は実検出ではないため、
         // 計算するかどうかは検出結果を見てから最終判断する（下の `wantsSignatures &&`）。
         let wantsSignatures = beginSignatureIntervalIfDue(atComposition: timeSec)
+        let unselected = unselectedFaces(at: timeSec)
+        let skipsProfile = isPlaying // 再生中は 3D を描かないので計算もしない（検出を遅らせない）。
         liveDetectionQueue.async { [weak self, liveScanner] in
             let img = UIImage(cgImage: cgImage)
             // liveLandmarks は IMAGE 検出に加えてテンポラル ROI 再検出・フロー橋渡しで
@@ -164,8 +166,9 @@ extension MosaicEditorModel {
             let detection = liveScanner.liveLandmarks(in: img, atMediaSeconds: timeSec)
             // 478 点が外れた横顔の 3D メッシュ（機能フラグ・資源が無ければ空で即戻る）。検出キャッシュには書かない。
             // `detection.faces` は選択で絞る前の顔なので、選択から外した顔を 3D で覆い直すことはない。
-            let profile = ProfileMeshResources.service == nil
-                ? [] : Self.profileMeshes(scanner: liveScanner, image: img, faces: detection.faces)
+            let profile = skipsProfile || ProfileMeshResources.service == nil
+                ? [] : Self.profileMeshes(scanner: liveScanner, image: img, faces: detection.faces,
+                                        unselected: unselected)
             // 検出結果は**署名を待たずに**記録する。in-flight ガードもここで下りるので、
             // 次のフレームの検出は署名の完了に引っ張られない（`liveSignatureQueue` の doc）。
             Task { @MainActor in

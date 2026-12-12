@@ -34,83 +34,71 @@ struct VideoControlsView: View {
     /// 出力解像度だけは画面のどこにも出ないので**常時表示のまま残す**
     /// （`VideoCompositionFactory.renderSize(for:)` の doc が要求している）。
     private var transportRow: some View {
-        HStack(spacing: 6) {
-            // コマ送り（戻る）。一般的な編集アプリと同じ `◀| ▶ |▶` の並びで
-            // 再生ボタンの左右に置く。活性判定・実行はどちらも `stepFrame(by:)` と
-            // `canStepFrame(by:)` という同じ 1 組の関数から読む
-            // （分割・音量ボタンが守っている「活性判定と実行を同じ規則にする」規約）。
-            Button {
-                stepFrame(by: -1)
-            } label: {
-                frameStepLabel("backward.frame.fill", enabled: canStepFrame(by: -1))
+        ZStack {
+            // 中央: ◀| ▶ |▶（コマ送りは再生ボタンの左右に小さく）
+            HStack(spacing: 6) {
+                Button { stepFrame(by: -1) } label: {
+                    frameStepLabel("backward.frame.fill", enabled: canStepFrame(by: -1))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canStepFrame(by: -1))
+                .accessibilityLabel("1コマ戻る")
+
+                Button { model.togglePlayback() } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 34)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                }
+                // 読み込み中は押せない（`togglePlayback` は未構築の間 no-op のため見た目でも示す）。
+                .disabled(model.isLoading)
+                .accessibilityLabel(model.isPlaying ? "一時停止" : "再生")
+
+                Button { stepFrame(by: 1) } label: {
+                    frameStepLabel("forward.frame.fill", enabled: canStepFrame(by: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canStepFrame(by: 1))
+                .accessibilityLabel("1コマ進む")
             }
-            .buttonStyle(.plain)
-            .disabled(!canStepFrame(by: -1))
-            .accessibilityLabel("1コマ戻る")
-
-            Button {
-                model.togglePlayback()
-            } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 40, height: 34)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
-            }
-            // 読み込み中は押せないことを見た目でも示す。`togglePlayback` は
-            // previewController が未構築のあいだ**黙って no-op** になる契約なので
-            // （そちらの doc 参照）、押せる見た目のままだと「押しても何も起きない」に見える。
-            // 編集画面は読み込み完了を待たずに開くため、この窓は実際に存在する。
-            .disabled(model.isLoading)
-            .accessibilityLabel(model.isPlaying ? "一時停止" : "再生")
-
-            // コマ送り（進む）。
-            Button {
-                stepFrame(by: 1)
-            } label: {
-                frameStepLabel("forward.frame.fill", enabled: canStepFrame(by: 1))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canStepFrame(by: 1))
-            .accessibilityLabel("1コマ進む")
-
-            Text(timeString(from: model.playbackPosition * model.videoDuration)
-                 + " / " + timeString(from: model.videoDuration))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .accessibilityIdentifier("editor.currentTime")
-                // UI テストが払った量を 0.001 秒単位で突き合わせるための値。
-                // 表示は秒単位なので、これが無いと小さなシークを検出できない
-                // （`MaskMeUITests/TimelineGestureUITests.swift`）。
-                .accessibilityValue(String(format: "%.3f",
-                                           model.playbackPosition * model.videoDuration))
-
-            Spacer(minLength: 4)
-
-            if let outputSizeText {
-                Text(outputSizeText)
+            // 左: 時間 / 右: 取り消し・やり直し（モックと同じ並び）
+            HStack {
+                Text(timeString(from: model.playbackPosition * model.videoDuration)
+                     + " / " + timeString(from: model.videoDuration))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(model.hasDownscaledClips ? Color.orange : Color.secondary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .accessibilityLabel(outputSizeAccessibilityLabel)
-                    .accessibilityIdentifier("editor.outputSize")
-                    // クロップの確定が書き出し経路（`outputRenderSize`）まで届いていることを
-                    // UI テストが読める値で確かめるための番人（`EditorCropUITests`）。
-                    // 表示文字列（`outputSizeText`）は "⚠︎" が付くことがあるため、
-                    // 数値だけを別途 `accessibilityValue` として持たせる。
-                    .accessibilityValue(model.outputRenderSize.map { "\(Int($0.width))x\(Int($0.height))" }
-                                        ?? "")
+                    .accessibilityIdentifier("editor.currentTime")
+                    // UI テストが払った量を 0.001 秒単位で突き合わせるための値。
+                    .accessibilityValue(String(format: "%.3f",
+                                               model.playbackPosition * model.videoDuration))
+                Spacer(minLength: 4)
+                undoRedoButtons
             }
-
-            Spacer(minLength: 4)
-
-            undoRedoButtons
+            outputSizeProbe
         }
         .padding(.horizontal, 16)
         .padding(.top, 2)
         .padding(.bottom, 8)
+    }
+
+    /// 出力解像度は画面に出さない（書き出しを押した後のシートへ移した）。UI テストが
+    /// 書き出し経路の値を読む番人（`EditorCropUITests`）としてだけ、見えない要素で残す。
+    @ViewBuilder
+    private var outputSizeProbe: some View {
+        if let text = outputSizeText {
+            // テキスト要素のまま（UI テストが `staticTexts` で引く）。画面には見えない大きさ・色にする。
+            Text(text)
+                .font(.system(size: 1))
+                .foregroundStyle(Color.clear)
+                .frame(width: 2, height: 2)
+                .clipped()
+                .accessibilityLabel(outputSizeAccessibilityLabel)
+                .accessibilityIdentifier("editor.outputSize")
+                .accessibilityValue(model.outputRenderSize.map { "\(Int($0.width))x\(Int($0.height))" }
+                                    ?? "")
+        }
     }
 
     // 画面比率を選ぶ入口は**下部ツールバーの「比率」**へ移した

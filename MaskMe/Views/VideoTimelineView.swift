@@ -79,11 +79,12 @@ struct VideoTimelineView: View {
     /// 再評価され、子のジェスチャが作り直される。`@State` に参照型を入れて**持つだけ**にし、
     /// 購読は追随が要る `TimelineLayerTrackView` にだけ持たせる（`TimelineTrimPreviewRelay` の doc）。
     @State var trimPreviewRelay = TimelineTrimPreviewRelay()
-    /// レイヤー段の縦スクロール量（px）。**時間軸とは無関係**
-    /// （`TimelineLayerScrollMath` の doc 参照）。
-    @State var layerScrollOffset: Double = 0
-    /// 縦ドラッグ開始時の `layerScrollOffset`（1 回のドラッグ中の基準）。
-    @State var layerScrollDragBase: Double = 0
+    /// 「クリップ」ツールを選んでいるか。クリップ・レイヤーを選ぶと自動で true になり、
+    /// 選択が外れると false に戻る（`onChange(of: model.timelineSelection)`）。
+    /// 顔・背景など他のツールへはツールバーからいつでも切り替えられる。
+    @State var clipToolActive = false
+    /// 道具（モザイク・フィルター…）を選んでいるか。起動時は何も選ばない。
+    @State var toolOpen = false
 
     /// 1 回の要求で投入するサムネイル枚数の上限（メモリと生成時間の歯止め）。
     ///
@@ -153,6 +154,9 @@ struct VideoTimelineView: View {
         .onChange(of: model.isPlaying) { playing in
             thumbnails.setPlaying(playing)
             if !playing { scheduleThumbnailRefresh() }
+        }
+        .onChange(of: model.timelineSelection) { selection in
+            clipToolActive = !selection.isEmpty
         }
         .onChange(of: model.timeline) { _ in
             pruneSelection()
@@ -225,11 +229,15 @@ struct VideoTimelineView: View {
     /// ここ（編集の道具）と画面最下部（モザイクの階層）に段が割れており、
     /// 戻る `‹` は下の段にしか無かったため現在地が読めなかった。
     private var bottomBar: some View {
-        EditorDockView(model: model, rootItems: toolItems, tool: $videoTool,
+        EditorDockView(model: model, rootItems: toolRowItems, tool: $videoTool,
                        targetClipID: selectedClipID ?? playheadClipID,
                        canAddText: canAddTimedItem,
                        onAddText: { showTextInputSheet = true },
-                       focusItemID: selectionGroupItems.first?.title)
+                       focusItemID: nil,
+                       isClipToolActive: clipToolActive,
+                       clipPanelItems: clipPanelItems,
+                       toolOpen: toolOpen, mosaicBarItems: mosaicBarItems,
+                       onDeselect: { model.timelineSelection = TimelineSelection() })
     }
 
     // MARK: - トラック
@@ -253,32 +261,18 @@ struct VideoTimelineView: View {
                 model.isTimelineScrubbing = $0
             },
             content: { trackStack })
-        // レイヤー段のアイコン列も**スクロールしない層**（`TimelineLayerRailView` の doc）。
-        // 一番下＝レイヤー領域なので `bottomLeading` で段と行が揃う。
-        .overlay(alignment: .bottomLeading) {
-            TimelineLayerRailView(
-                kinds: TimelineLayerRowKind.allCases,
-                scrollOffset: layerScrollOffset,
-                visibleHeight: TimelineMetrics.layerViewportHeight,
-                selectedKind: nil,
-                onSelect: { kind in
-                    // 中身が未実装の段は押しても何もしない（`isImplemented`）。
-                    guard kind.isImplemented else { return }
-                    model.enterDock(.face)
-                })
-        }
         // プレイヘッドは**スクロールしない層**に置き、可視領域の中央へ固定する
         // （`TimelinePlayheadView` の doc）。中身の側に置くと、シークとスクロールの
         // 1 フレームのずれがそのまま線の震えになる。
-        //
-        // **アイコン列より後に重ねる**（線が列に隠れない）。
         .overlay(alignment: .top) { TimelinePlayheadView(stackHeight: stackHeight) }
+        .overlay(alignment: .topLeading) { zoomCornerButtons }
+        .overlay(alignment: .topTrailing) { addMediaCornerButton }
     }
 
     /// 積んだトラックの高さ。継ぎ目が無いときは継ぎ目レーンが畳まれるので
     /// 目盛り帯とクリップ帯が隣り合う（`TimelineMetrics.jointLaneHeight(hasJoints:)`）。
     private var stackHeight: CGFloat {
-        TimelineMetrics.stackHeight(hasJoints: !jointLayouts.isEmpty)
+        TimelineMetrics.stackHeight(hasJoints: !jointLayouts.isEmpty, layerHeight: layerRowsHeight)
     }
 
     /// スクロールする中身（目盛り・継ぎ目・クリップ帯・適用区間を同じ x 座標系で積む）。
@@ -310,7 +304,7 @@ struct VideoTimelineView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("timeline.clipBand")
             }
-            layerViewport
+            layerRows
         }
     }
 
