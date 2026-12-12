@@ -334,7 +334,6 @@ final class TimelineGestureUITests: XCTestCase {
         app.otherElements[Track.clipBand].tap()
         XCTAssertTrue(app.buttons["分割"].waitForExistence(timeout: 5), "クリップを選んでも操作が出ない")
         app.buttons["選択解除"].tap()
-        app.buttons["モザイク"].tap()
         XCTAssertTrue(strengthBar.waitForExistence(timeout: 5), "選択を外しても顔のパネルへ戻れない")
     }
 
@@ -376,8 +375,8 @@ final class TimelineGestureUITests: XCTestCase {
     /// ドックで「モザイク」→「矩形」へ降りる。
     private func openRectangleRoute() {
         openMosaicMenu()
-        let rect = app.buttons["矩形"]
-        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「矩形」が無い")
+        let rect = app.buttons["範囲を指定"]
+        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「範囲を指定」が無い")
         rect.tap()
     }
 

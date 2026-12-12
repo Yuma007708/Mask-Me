@@ -42,6 +42,10 @@ struct EditorDockView: View {
     /// 動画編集だけが使う（写真モードは既定のまま＝使わない）。
     var isClipToolActive = false
     var clipPanelItems: [TimelineToolItem] = []
+    /// 道具を選んでいるか（false = 何も選んでいない。パネルは出さずツールバーだけ）。
+    /// 「モザイク」を選んでいる間は、ツールバーが `mosaicBarItems`（‹ / 顔 / 背景 / 範囲を指定）に入れ替わる。
+    var toolOpen = false
+    var mosaicBarItems: [TimelineToolItem] = []
     var onDeselect: (() -> Void)?
     /// 色調補正の詳細（4 スライダー）シートの提示条件。
     ///
@@ -59,23 +63,26 @@ struct EditorDockView: View {
     static let height: CGFloat = 52
     /// 道具のオプションを出すパネルの高さ。道具を切り替えても変えない
     /// （変えるとプレビューが伸び縮みする）。
-    static let panelHeight: CGFloat = 112
+    static let panelHeight: CGFloat = 92
 
     var body: some View {
         Group {
             if model.dockRoute == .root && isClipToolActive {
-                // 選択中はツールバー自体が操作（分割・複製…）に入れ替わる（CapCut / iMovie 型。
-                // 段は重ねない）。‹ で戻る。高さは通常時と同じ（プレビューが動かない）。
+                // 選択中はツールバー自体が操作（分割・複製…）に入れ替わる（CapCut / iMovie 型）。
+                // ‹ で戻る。パネルは出さない（プレビュー・タイムラインを広く取る）。
                 clipBar
                     .frame(maxWidth: .infinity)
-                    .frame(height: Self.panelHeight + Self.height)
+                    .frame(height: Self.height)
             } else if model.dockRoute == .root {
-                // 最上段: パネル 1 枚 ＋ 道具の段 1 本（写真モードと同じ構成）。
+                // 最上段: 何も選んでいなければツールバー 1 本だけ。道具を選ぶとその真上にパネル 1 枚。
                 VStack(spacing: 0) {
-                    toolPanel
-                        .frame(maxWidth: .infinity)
-                        .frame(height: Self.panelHeight)
-                    TimelineToolbarView(items: rootItems, focusItemID: focusItemID)
+                    if toolOpen {
+                        toolPanel
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.panelHeight)
+                    }
+                    TimelineToolbarView(items: isMosaicLevel ? mosaicBarItems : rootItems,
+                                        focusItemID: focusItemID)
                         .frame(height: Self.height)
                 }
             } else {
@@ -113,6 +120,9 @@ struct EditorDockView: View {
             }
         }
     }
+
+    /// 「モザイク」の階層（顔 / 背景）にいるか。
+    private var isMosaicLevel: Bool { toolOpen && (tool == .face || tool == .background) }
 
     /// 選んだ道具に、モザイクの対象（強度バー・写真上の顔ピック）を合わせる。
     /// 最上段のときだけ。降りた先の段は自分で `activeTab` を決める。
@@ -384,20 +394,34 @@ extension EditorDockView {
     }
 
     /// クリップ・レイヤー選択中の操作バー。先頭の ‹ で選択を解除して通常のツールバーへ戻る。
+    /// 「削除」は右端に固定（横スクロールの外。操作が多くても常に見える）。
     private var clipBar: some View {
-        HStack(spacing: 0) {
+        let removal = clipPanelItems.first { $0.title == "削除" }
+        return HStack(spacing: 0) {
             Button { onDeselect?() } label: {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(AppTheme.ink)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(AppTheme.surface))
             }
             .buttonStyle(.plain)
-            .padding(.leading, 12)
+            .padding(.leading, 8)
             .accessibilityIdentifier("editor.clipDeselect")
             .accessibilityLabel("選択解除")
-            TimelineToolbarView(items: clipPanelItems, focusItemID: nil)
+            TimelineToolbarView(items: clipPanelItems.filter { $0.title != "削除" }, focusItemID: nil)
+            if let removal {
+                Button(action: removal.action) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 18))
+                        .foregroundStyle(removal.role.color)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .disabled(!removal.isEnabled)
+                .opacity(removal.isEnabled ? 1 : 0.3)
+                .padding(.trailing, 8)
+                .accessibilityLabel("削除")
+            }
         }
     }
 
@@ -411,11 +435,10 @@ extension EditorDockView {
         }
     }
 
-    /// モザイク: 上に対象の切替 [顔 | 背景 | 矩形]、続けて対象ごとの中身、最後に粗さバー。
+    /// モザイク（対象の切替はツールバー側）: 顔なら顔サムネ＋その下に粗さバー、背景なら粗さバーのみ。
     /// 背景に「なし／モザイク」の切替は置かない（粗さバーが 0% ならモザイクなし）。
     private var mosaicPanel: some View {
         VStack(spacing: 4) {
-            mosaicTargetPicker
             if tool == .background {
                 Spacer(minLength: 0)
             } else {
@@ -428,37 +451,6 @@ extension EditorDockView {
                 onChange: { model.setStrengthPercent($0, for: tool == .background ? .background : .face) },
                 onCommit: { model.commitStrength() })
         }
-    }
-
-    /// 顔 / 背景 / 矩形。矩形は押すと矩形の段へ降りる（置く・消すの操作がそこにある）。
-    private var mosaicTargetPicker: some View {
-        HStack(spacing: 8) {
-            targetChip("顔", isOn: tool == .face, id: "editor.mosaicTarget.face") { tool = .face }
-            targetChip("背景", isOn: tool == .background, id: "editor.mosaicTarget.background") {
-                tool = .background
-            }
-            targetChip("矩形", isOn: false, id: "editor.mosaicTarget.rectangle") {
-                model.enterDock(.mosaic)
-                model.enterDock(.rectangle)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-    }
-
-    private func targetChip(_ title: String, isOn: Bool, id: String,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isOn ? AppTheme.onAccent : AppTheme.ink)
-                .frame(maxWidth: .infinity)
-                .frame(height: 32)
-                .background(Capsule().fill(isOn ? AppTheme.accent : AppTheme.surface))
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(id)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     /// フィルター: プリセットのチップ列（＋詳細）。対象は選択中のクリップ、無ければプレイヘッド直下。

@@ -165,8 +165,8 @@ final class PreviewZoomUITests: XCTestCase {
 
     private func openRectangleRoute() {
         openMosaicMenu()
-        let rect = app.buttons["矩形"]
-        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「矩形」が無い")
+        let rect = app.buttons["範囲を指定"]
+        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「範囲を指定」が無い")
         rect.tap()
         // **段が入れ替わり切るのを待ってから返す。** タップ直後に払うと、まだ前の段の
         // 上を撫でているだけで矩形ができず、「前提: 矩形が 1 個置けていること」で落ちる

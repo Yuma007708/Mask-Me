@@ -90,6 +90,8 @@ struct VideoTimelineView: View {
     /// 選択が外れると false に戻る（`onChange(of: model.timelineSelection)`）。
     /// 顔・背景など他のツールへはツールバーからいつでも切り替えられる。
     @State var clipToolActive = false
+    /// 道具（モザイク・フィルター…）を選んでいるか。起動時は何も選ばない。
+    @State var toolOpen = false
 
     /// 1 回の要求で投入するサムネイル枚数の上限（メモリと生成時間の歯止め）。
     ///
@@ -241,6 +243,7 @@ struct VideoTimelineView: View {
                        focusItemID: nil,
                        isClipToolActive: clipToolActive,
                        clipPanelItems: clipPanelItems,
+                       toolOpen: toolOpen, mosaicBarItems: mosaicBarItems,
                        onDeselect: { model.timelineSelection = TimelineSelection() })
     }
 

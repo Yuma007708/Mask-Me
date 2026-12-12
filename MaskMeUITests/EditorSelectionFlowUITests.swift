@@ -47,20 +47,24 @@ final class EditorSelectionFlowUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '探索中'")).firstMatch.exists,
                        "「探索中」の表示が画面に出ている")
         XCTAssertFalse(splitExists, "何も選んでいないのに分割が出ている")
-        XCTAssertTrue(app.buttons["モザイク"].isHittable)
-        app.buttons["editor.mosaicTarget.background"].tap()
+        // 起動時は何も選んでいない（パネル無し・ツールバー 1 本）。モザイクを押すと
+        // ツールバーが 戻る/顔/背景/範囲を指定 に入れ替わる。
+        XCTAssertFalse(app.buttons["顔"].exists, "起動時から顔のバーが出ている")
+        app.buttons["モザイク"].tap()
+        XCTAssertTrue(app.buttons["顔"].waitForExistence(timeout: 5), "モザイクを押しても 顔/背景 に入れ替わらない")
+        app.buttons["背景"].tap()
         shot("02_mosaicBackground")
 
         // クリップを選ぶと、ツールバーが操作（分割…）に入れ替わる。段は重ならない。
         tap(x: clipCenter.x, y: clipCenter.y)
         shot("03_clipSelected")
         XCTAssertTrue(splitExists, "クリップを選んだのに操作（分割）が出ない")
-        XCTAssertFalse(app.buttons["フィルター"].exists, "選択中にツールバーが 2 段になっている")
+        XCTAssertFalse(app.buttons["顔"].exists, "選択中にツールバーが 2 段になっている")
 
         // 同じクリップをもう一度タップ → 外れて元のツールバーへ戻る。
         tap(x: clipCenter.x, y: clipCenter.y)
         XCTAssertFalse(splitExists, "同じクリップを再タップしても選択が外れない")
-        XCTAssertTrue(app.buttons["フィルター"].isHittable, "選択を外してもツールバーが戻らない")
+        XCTAssertTrue(app.buttons["顔"].isHittable, "選択を外してもモザイクのバーへ戻らない")
 
         // 選び直し → ‹（選択解除）で外れる。
         tap(x: clipCenter.x, y: clipCenter.y)
@@ -70,7 +74,10 @@ final class EditorSelectionFlowUITests: XCTestCase {
         shot("04_afterDeselect")
         XCTAssertFalse(splitExists, "「選択解除」を押しても選択が外れない")
 
-        // 別ツールへ → 書き出すは常に見える。
+        // 戻る → 別ツールへ。書き出すは常に見える。
+        // 画面上端の「戻る」と区別するため、いちばん下にある「戻る」（モザイクのバーの ‹）を押す。
+        let backs = app.buttons.matching(identifier: "戻る").allElementsBoundByIndex
+        backs.max { $0.frame.minY < $1.frame.minY }?.tap()
         app.buttons["フィルター"].tap()
         shot("05_filter")
         XCTAssertTrue(app.buttons["書き出す"].exists, "書き出すが見つからない")

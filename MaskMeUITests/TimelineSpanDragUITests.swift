@@ -156,7 +156,8 @@ final class TimelineSpanDragUITests: XCTestCase {
 
     /// エフェクトを掛けて区間を出し、最初の 1 本を選ぶ（選ばないとつまみが出ない）。
     private func selectFirstSpan() {
-        // 「顔」は選択済みで開く。強度バーを上げるとモザイクが掛かって区間の帯が出る。
+        // 起動時は何も選んでいない。「モザイク」を押すと顔のパネル（サムネ＋強度バー）が開く。
+        app.buttons["モザイク"].tap()
         let bar = app.sliders["editor.strengthBar"]
         XCTAssertTrue(bar.waitForExistence(timeout: 15), "顔のパネルに強度バーが無い")
         bar.adjust(toNormalizedSliderPosition: 0.5)

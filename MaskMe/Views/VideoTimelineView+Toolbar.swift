@@ -53,14 +53,33 @@ extension VideoTimelineView {
         [mosaicToolItem] + toolSelectorItems + commonItems + zoomItems
     }
 
-    /// 「モザイク」ツール（顔・背景・矩形の入口）。押すとパネルの先頭で対象を選べる。
+    /// 「モザイク」ツール（顔・背景・範囲指定の入口）。押すとツールバーが mosaicBarItems に入れ替わる。
     private var mosaicToolItem: TimelineToolItem {
-        let isMosaic = (videoTool == .face || videoTool == .background) && !clipToolActive
+        let isMosaic = toolOpen && (videoTool == .face || videoTool == .background) && !clipToolActive
         return TimelineToolItem(title: "モザイク", systemImage: "square.grid.3x3.fill",
                                 isEnabled: true, role: .mask, isSelected: isMosaic) {
             if videoTool != .face && videoTool != .background { videoTool = .face }
+            toolOpen = true
             clipToolActive = false
         }
+    }
+
+    /// 「モザイク」の階層のツールバー: ‹ / 顔 / 背景 / 範囲を指定（同列の 3 択）。
+    var mosaicBarItems: [TimelineToolItem] {
+        [TimelineToolItem(title: "戻る", systemImage: "chevron.left", isEnabled: true,
+                          role: .neutral) { toolOpen = false },
+         mosaicTargetItem("顔", PhotoTool.face.symbolName, tool: .face),
+         mosaicTargetItem("背景", PhotoTool.background.symbolName, tool: .background),
+         TimelineToolItem(title: "範囲を指定", systemImage: "rectangle.dashed", isEnabled: true,
+                          role: .mask) {
+            model.enterDock(.mosaic)
+            model.enterDock(.rectangle)
+        }]
+    }
+
+    private func mosaicTargetItem(_ title: String, _ symbol: String, tool: PhotoTool) -> TimelineToolItem {
+        TimelineToolItem(title: title, systemImage: symbol, isEnabled: true, role: .mask,
+                         isSelected: videoTool == tool) { videoTool = tool }
     }
 
     /// 「クリップ」ツールのオプションパネルに並べる操作（分割・複製・速度・変形・音量・削除）。
@@ -81,7 +100,9 @@ extension VideoTimelineView {
             }
             return TimelineToolItem(title: tool.title, systemImage: tool.symbolName,
                                     isEnabled: true, role: role,
-                                    isSelected: videoTool == tool && !clipToolActive) {
+                                    isSelected: toolOpen && videoTool == tool && !clipToolActive) {
+                // 選んでいる道具をもう一度押すと閉じる（パネルが消えて、ツールバーだけに戻る）。
+                toolOpen = !(toolOpen && videoTool == tool)
                 videoTool = tool
                 clipToolActive = false
             }
@@ -149,7 +170,8 @@ extension VideoTimelineView {
     /// 「素材を足す」と同じ段が意味の上でも自然。
     private var aspectRatioItem: TimelineToolItem {
         TimelineToolItem(title: "比率", systemImage: "aspectratio",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .shape) {
+                         isEnabled: !model.timeline.clips.isEmpty, role: .shape,
+                         separatorBefore: true) {
             showAspectRatioSheet = true
         }
     }
@@ -157,7 +179,7 @@ extension VideoTimelineView {
     /// BGM を足す。テキストと同じ理由でツールバーに置く。
     private var addAudioItem: TimelineToolItem {
         TimelineToolItem(title: "音楽", systemImage: "music.note",
-                         isEnabled: canAddTimedItem, role: .audio, separatorBefore: true) {
+                         isEnabled: canAddTimedItem, role: .audio) {
             showAudioPicker = true
         }
     }

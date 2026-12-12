@@ -147,8 +147,8 @@ final class EditorCropUITests: XCTestCase {
     /// ドックで「モザイク」→「矩形」へ降り、プレビューを払って手動矩形を 1 個置く。
     private func placeRectangleMask() {
         openMosaicMenu()
-        let rect = app.buttons["矩形"]
-        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「矩形」が無い")
+        let rect = app.buttons["範囲を指定"]
+        XCTAssertTrue(rect.waitForExistence(timeout: 10), "ドックに「範囲を指定」が無い")
         rect.tap()
         XCTAssertTrue(app.buttons["editor.rectangleTool"].waitForExistence(timeout: 10),
                       "矩形の段にツールのボタンが無い")
@@ -173,6 +173,11 @@ final class EditorCropUITests: XCTestCase {
     /// `root` から「切り抜き」を押してクロップ編集へ入る。
     private func enterCrop() {
         let crop = app.buttons["切り抜き"]
+        // モザイクの階層（‹ / 顔 / 背景 / 範囲を指定）にいるときは、‹（いちばん下の「戻る」）で閉じる。
+        if !crop.waitForExistence(timeout: 3) {
+            let backs = app.buttons.matching(identifier: "戻る").allElementsBoundByIndex
+            backs.max { $0.frame.minY < $1.frame.minY }?.tap()
+        }
         XCTAssertTrue(crop.waitForExistence(timeout: 10), "ドックに「切り抜き」が無い")
         crop.tap()
         let begin = app.buttons["editor.videoCrop.begin"]
