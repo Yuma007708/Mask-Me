@@ -16,8 +16,9 @@ enum LegalLinks {
     /// **提出前に実在する URL へ差し替えること。** App Store Connect にも同じ URL を
     /// 登録する必要があり、そちらと食い違っていると審査で止まる。
     ///
-    /// このアプリは通信をしない（`PrivacyManifestTests.test_通信するコードを持たない` が
-    /// 番人）ので、内容は「収集・送信は一切しない」で書ける。
+    /// このアプリ自身は通信をしない（`PrivacyManifestTests.test_通信するコードを持たない` が
+    /// 番人）。外へ出るのは Sentry SDK（`CrashReporting`）が送るクラッシュ・エラー情報だけなので、
+    /// ポリシーには「写真・動画・顔の位置は送らない／クラッシュ・エラー情報を Sentry に送る」と書くこと。
     static let privacyPolicy = URL(string: placeholderPrivacyPolicy)!
 
     /// 差し替え前の仮 URL。`PaywallLegalLinkTests` がこの値と一致するかを見て、

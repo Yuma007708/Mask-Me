@@ -10,6 +10,10 @@ struct MaskMeApp: App {
     /// 「写真下書きが残っているのにトークンが無い＝強制終了」を判別できる。
     @SceneStorage("photoEditingActive") private var photoEditingActive = false
 
+    init() {
+        CrashReporting.configure()
+    }
+
     var body: some Scene {
         WindowGroup {
             NavigationStack {

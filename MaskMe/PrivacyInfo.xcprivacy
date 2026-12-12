@@ -3,16 +3,20 @@
 <!--
   アプリの Privacy Manifest（App Store 提出に必須）。
 
-  ## 収集するデータは無い
-
-  このアプリはネットワーク通信を一切しない（`URLSession` / `URLRequest` の
-  使用箇所がゼロ。課金は StoreKit 2 が Apple のサーバとやり取りするだけで、
-  アプリ自身がデータを送る経路は無い）。よって:
-
-  - `NSPrivacyTracking` は false、`NSPrivacyTrackingDomains` は空
-  - `NSPrivacyCollectedDataTypes` は空
+  ## 収集するデータ（クラッシュ・診断のみ）
 
   写真・動画・顔の位置はすべて端末内で処理し、外へ出さない。
+  アプリ自身は `URLSession` / `URLRequest` を使わない（課金は StoreKit 2 が Apple のサーバと
+  やり取りするだけ）。外へ出るのは **Sentry SDK が送るクラッシュ・エラー情報だけ**で、
+  次の 3 種類を宣言している（いずれもユーザーに紐付けず、追跡に使わず、目的は App の機能）:
+
+  - `CrashData`（クラッシュログ）
+  - `PerformanceData`（起動時間など。トレースは 10% サンプリング）
+  - `OtherDiagnosticData`（エラー内容・端末の機種・OS とアプリのバージョン・動作ログ）
+
+  `sendDefaultPii` は無効、スクリーンショット・画面階層・セッションリプレイ・通信 URL の記録も無効
+  （`MaskMe/CrashReporting.swift`）。DEBUG ビルドでは送信しない。
+  `NSPrivacyTracking` は false、`NSPrivacyTrackingDomains` は空。
   カメラ撮影は**モザイクを焼いた後のメディアだけ**を保存する（原本を残さない）。
 
   ## 宣言している「使用理由の必要な API」
@@ -33,7 +37,7 @@
   ファイルの更新日時ではないため。
 
   **API の使い方を変えたらこの表も直すこと。** 特に:
-  - 通信を足したら `NSPrivacyCollectedDataTypes` の再検討が要る
+  - 通信や送信内容を足したら `NSPrivacyCollectedDataTypes` の再検討が要る
   - 空き容量を「表示」する UI を足したら 85F4.1 の追加が要る
 -->
 <plist version="1.0">
@@ -43,7 +47,44 @@
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCrashData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypePerformanceData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>

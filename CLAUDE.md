@@ -11,6 +11,7 @@ MediaPipe の 478 点顔メッシュで顔を正面形状へ warp → ブロッ�
 - 描画: Metal コンピュートシェーダー（`Sources/MosaicCore/Shaders/MosaicShader.metal`。`CIPixellate` 等は不使用）
 - 顔検出: MediaPipeTasksVision 0.10.35（CocoaPods、Face Landmarker 478 点 + BlazeFace）/ YuNet（Core ML `yunet.mlmodel`）
 - オプティカルフロー: OpenCV 5.0（SwiftPM binary `yeatse/opencv-spm`、**OpticalFlowKit ターゲット限定**）
+- クラッシュ・エラー監視: Sentry Cocoa SDK 9.37（SwiftPM、`MaskMe/CrashReporting.swift`。組織 yuma-lab / プロジェクト mask-me、US）。送るのはクラッシュ・エラー・簡易トレース（10%）・ログのみで、`sendDefaultPii=false`・スクリーンショット/画面階層/Session Replay/通信 URL は無効、**DEBUG ビルドでは送信しない**。写真・動画・顔の位置は送らない。送信内容を変えたら `PrivacyInfo.xcprivacy` と `PrivacyManifestTests`・プライバシーポリシーも同時に直す
 - プロジェクト生成: XcodeGen（`project.yml` が唯一のソース。`.xcodeproj` は生成物）
 - 依存管理: SwiftPM（コア層 `MosaicCore`）+ CocoaPods 1.16.2（MediaPipe のみ）
 - Lint: SwiftLint（`.swiftlint.yml`、対象は `Sources` / `Tests` / `MaskMe` / `MaskMeUITests`）

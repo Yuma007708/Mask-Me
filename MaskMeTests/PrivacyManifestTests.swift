@@ -31,15 +31,26 @@ final class PrivacyManifestTests: XCTestCase {
         XCTAssertFalse(try manifest().isEmpty)
     }
 
-    /// **追跡もデータ収集もしないという宣言を固定する。** ここが true になる変更は
-    /// アプリの性格が変わる変更なので、無言で通してはいけない。
-    func test_追跡もデータ収集もしないと宣言している() throws {
+    /// **追跡しない・収集するのはクラッシュ・診断データ 3 種だけ（Sentry）という宣言を固定する。**
+    /// ここが増える変更はアプリの性格が変わる変更なので、無言で通してはいけない。
+    func test_追跡せずクラッシュ診断データだけを収集すると宣言している() throws {
         let plist = try manifest()
         XCTAssertEqual(plist["NSPrivacyTracking"] as? Bool, false)
         XCTAssertEqual((plist["NSPrivacyTrackingDomains"] as? [Any])?.count, 0,
                        "追跡ドメインが増えている")
-        XCTAssertEqual((plist["NSPrivacyCollectedDataTypes"] as? [Any])?.count, 0,
-                       "収集するデータ型が増えている。通信を足したなら宣言も見直すこと")
+        let collected = try XCTUnwrap(plist["NSPrivacyCollectedDataTypes"] as? [[String: Any]])
+        XCTAssertEqual(
+            Set(collected.compactMap { $0["NSPrivacyCollectedDataType"] as? String }),
+            ["NSPrivacyCollectedDataTypeCrashData",
+             "NSPrivacyCollectedDataTypePerformanceData",
+             "NSPrivacyCollectedDataTypeOtherDiagnosticData"],
+            "収集するデータ型が増減している。送信内容を変えたなら宣言も見直すこと")
+        for entry in collected {
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeLinked"] as? Bool, false,
+                           "ユーザーに紐付けない宣言が外れている")
+            XCTAssertEqual(entry["NSPrivacyCollectedDataTypeTracking"] as? Bool, false,
+                           "追跡に使わない宣言が外れている")
+        }
     }
 
     /// **宣言している「使用理由の必要な API」が過不足なく一致する。**
@@ -67,7 +78,8 @@ final class PrivacyManifestTests: XCTestCase {
 
     /// **通信するコードを持たないことを固定する。**
     ///
-    /// 「データを収集しない」という宣言の根拠は「そもそも外へ出す経路が無い」ことである。
+    /// 「収集するのはクラッシュ・診断データだけ」という宣言の根拠は、アプリ自身が外へ出す経路を持たず、
+    /// 送信は Sentry SDK（`CrashReporting`）に限られることである。
     /// 通信を足す変更が入ったら、この番人が落ちて Privacy Manifest の見直しを促す。
     /// 落ちたからといって通信が禁止なのではなく、**宣言を直してからここを更新する**のが正しい。
     func test_通信するコードを持たない() throws {
