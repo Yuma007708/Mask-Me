@@ -505,6 +505,40 @@ final class DiagProfileMissTests: XCTestCase {
         }
     }
 
+    /// **診断**: 時刻ごとの 478 点の向き・3D の候補枠・出来たメッシュ数。
+    @MainActor
+    func test_Diag_profileCandidatesByTime() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let video = env["MASKME_3DDFA_VIDEO"], let modelPath = FixtureLoader.modelPath(),
+              env[ProfileMeshResources.directoryEnvironmentKey] != nil else {
+            throw XCTSkip("環境変数が未設定")
+        }
+        ProfileMeshFeature.isEnabled = true
+        defer { ProfileMeshFeature.isEnabled = false }
+        let service = try XCTUnwrap(ProfileMeshResources.service)
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: video)))
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        let scanner = try MediaPipeFaceLandmarkerAdapter(modelPath: modelPath, runningMode: .image)
+        for time in [2.2, 2.3, 2.4, 2.5, 2.6, 2.7] {
+            let cg = try generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil)
+            let image = UIImage(cgImage: cg)
+            let faces = scanner.allLandmarks(in: image)
+            let yaws = faces.map { String(format: "%.0f", ProfileMeshSelector.yawDegrees($0) ?? -1) }
+            let all = scanner.profileCandidateBoxes(in: image, excluding: [])
+            let boxes = scanner.profileCandidateBoxes(
+                in: image, excluding: ProfileMeshSelector.facesToExclude(from: faces))
+            let (w, h) = (Float(cg.width), Float(cg.height))
+            let meshes = boxes.flatMap { box in
+                service.meshes(image: cg, boxes: [[Float(box.minX) * w, Float(box.minY) * h,
+                                                   Float(box.maxX) * w, Float(box.maxY) * h]])
+            }
+            print("[DIAG] t=\(time) faces=\(faces.count) yaw=\(yaws) candAll=\(all.count) "
+                  + "cand=\(boxes.count) meshes=\(meshes.count)")
+        }
+    }
+
     private static func scaled(_ image: UIImage, factor: CGFloat) -> UIImage? {
         let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
         let format = UIGraphicsImageRendererFormat.default()

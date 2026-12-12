@@ -65,6 +65,28 @@ extension MosaicEditorModel {
         return nearby.count == 1 ? nearby[0] : nil
     }
 
+    /// 同じ時刻の検出で**枠が大きく重なる**顔（IoU が 0.5 超）は、署名に関わらず同じ 1 人として
+    /// 1 件にする。2 人の顔の枠がそこまで重なることはなく、同じ顔の二重検出・二重追加を取り除く。
+    /// 先に入っている顔（`existing`）と重なるもの、列の中で先のものと重なるものを落とす。
+    static func removingOverlappingFaces(_ faces: [FaceLandmarkSet],
+                                         existing: [FaceLandmarkSet]) -> [FaceLandmarkSet] {
+        var taken = existing.map(\.boundingBox)
+        return faces.filter { face in
+            let box = face.boundingBox
+            guard !taken.contains(where: { intersectionOverUnion($0, box) > 0.5 }) else { return false }
+            taken.append(box)
+            return true
+        }
+    }
+
+    private static func intersectionOverUnion(_ first: CGRect, _ second: CGRect) -> CGFloat {
+        let overlap = first.intersection(second)
+        guard !overlap.isNull else { return 0 }
+        let shared = overlap.width * overlap.height
+        let union = first.width * first.height + second.width * second.height - shared
+        return union > 0 ? shared / union : 0
+    }
+
     /// 署名なしの顔へ寄せてよい重心距離（素材座標の 0..1）。顔 1 つ分の幅より小さく、
     /// すれ違う別人（普通は顔 1 つ分以上離れる）を取り込まない値にしてある。
     private static var adoptionDistance: CGFloat { 0.08 }

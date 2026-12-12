@@ -855,7 +855,8 @@ public final class MosaicEditorModel: ObservableObject {
         }
         #endif
         let (w, h) = (Float(cg.width), Float(cg.height))
-        return scanner.profileCandidateBoxes(in: image, excluding: faces).flatMap { box -> [ProfileMeshFrame] in
+        return scanner.profileCandidateBoxes(
+            in: image, excluding: ProfileMeshSelector.facesToExclude(from: faces)).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = scanner.profileSkinMask(in: image, around: box)
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })
@@ -899,6 +900,7 @@ public final class MosaicEditorModel: ObservableObject {
         objectMosaicOn = true
         // 素材が変わるので顔探しはやり直し（次に顔の段へ入ったときに走る）。
         didSeedFaces = false
+        seedFacesTask = nil
         // 新しい素材を読み込むので顔は一旦空にする。**初期スキャンが非同期になった**
         // （下の Task）ため、ここで空にしないと「前の素材の顔が残ったまま復元が走る」
         // 窓ができる。スキャン結果はこの空の列へ**追記**される（`loadSeedFaces` の doc）。
@@ -934,7 +936,7 @@ public final class MosaicEditorModel: ObservableObject {
             // （`seedFacesIfNeeded` が顔の段に入った時点で走らせる）。
             // 下書き復元は保存時の顔選択を結び直す必要があるので、ここで走らせる。
             if mode == .photo || pendingTimelineRestore != nil || faceMosaicOn {
-                await loadSeedFaces(from: asset)
+                await seedFacesIfNeeded()
             } else {
                 // 顔を出さないぶん、素材の絵だけは先に見せる
                 // （`loadSeedFaces` の末尾がやっているのと同じ役割）。
@@ -1062,9 +1064,13 @@ public final class MosaicEditorModel: ObservableObject {
     /// 素材を確認したいだけの人に、掛ける前提の待ち時間を負わせないため。
     /// 写真モードと下書き復元は開いた時点で必要なので `load` から直接呼ぶ。
     func seedFacesIfNeeded() async {
+        // 走っている探索があれば**それを待つだけ**（2 回走ると同じ顔が 2 件入る）。
+        if let task = seedFacesTask { await task.value; return }
         guard !didSeedFaces, let asset = videoAsset else { return }
         didSeedFaces = true
-        await loadSeedFaces(from: asset)
+        let task = Task { await loadSeedFaces(from: asset) }
+        seedFacesTask = task
+        await task.value
     }
 
     private func loadSeedFaces(from asset: AVAsset) async {
@@ -1073,7 +1079,8 @@ public final class MosaicEditorModel: ObservableObject {
         didSeedFaces = true
 
         let scan = await scanSeedFaces(of: asset, firstFrame: frame)
-        let faces = scan.faces
+        let faces = Self.removingOverlappingFaces(
+            scan.faces, existing: detectedFaces.filter { $0.sourceID == currentSourceID }.map(\.landmarks))
         let seedFrame = scan.frame
         let seedTime = scan.time
 
@@ -1910,6 +1917,8 @@ public final class MosaicEditorModel: ObservableObject {
     /// 一度だけ走らせるための目印（`seedFacesIfNeeded`）。素材を差し替える
     /// `load(videoURL:)` で false に戻す。
     var didSeedFaces = false
+    /// 走っている顔探し（`seedFacesIfNeeded` が二重に走らせないための目印）。
+    private var seedFacesTask: Task<Void, Never>?
 
     /// 下書きの復元内容を予約する。`load(videoURL:)` の**前**に呼ぶこと。
     ///

@@ -44,6 +44,14 @@ final class ProfileMeshPipelineTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(ProfileMeshSelector.yawDegrees(landmarks(nose: 0.5))), 0, accuracy: 1e-3)
     }
 
+    /// 478 点が取れていても横を向いた顔は、3D の当て直し対象に残す（MediaPipe の覆いは鼻先・口・あごが欠けるため）。
+    func test_turnedFaces_areNotExcludedFromProfileCandidates() {
+        let front = landmarks(nose: 0.5), slight = landmarks(nose: 0.52), turned = landmarks(nose: 0.58)
+        let excluded = ProfileMeshSelector.facesToExclude(from: [front, slight, turned])
+        XCTAssertEqual(excluded.count, 2, "正面と軽い向きは従来経路のまま、大きく向いた顔は 3D も掛ける")
+        XCTAssertFalse(excluded.contains(where: { $0.points[1].x == turned.points[1].x }))
+    }
+
     func test_feature_isOffByDefault() {
         let saved = UserDefaults.standard.object(forKey: ProfileMeshFeature.defaultsKey)
         defer { UserDefaults.standard.set(saved, forKey: ProfileMeshFeature.defaultsKey) }

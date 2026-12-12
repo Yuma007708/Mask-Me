@@ -27,6 +27,15 @@ public enum ProfileMeshSelector {
     /// 余裕を見て早めに切り替える。
     public static let yawThresholdDegrees: Float = 50
 
+    /// 3D の当て直しで MediaPipe の覆いも併せて掛ける向き（度）。これを超えた顔は、478 点が取れていても
+    /// 鼻先・唇・あごの輪郭が欠けることがあるので、3D メッシュを**重ねる**（覆い過ぎは許容）。
+    public static let unionThresholdDegrees: Float = 15
+
+    /// 3D の当て直し対象から外してよい顔（＝478 点の覆いだけで足りる、正面寄りの顔）。
+    public static func facesToExclude(from faces: [FaceLandmarkSet]) -> [FaceLandmarkSet] {
+        faces.filter { !shouldUseProfileMesh(landmarks: $0, thresholdDegrees: unionThresholdDegrees) }
+    }
+
     /// 478 点が無い（外れた）か、向きが大きいときに 3D 経路を使う。
     public static func shouldUseProfileMesh(
         landmarks: FaceLandmarkSet?, thresholdDegrees: Float = yawThresholdDegrees

@@ -1425,7 +1425,8 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         guard let cg = ciContext.createCGImage(resized, from: resized.extent) else { return [] }
         let image = UIImage(cgImage: cg)
         let (w, h) = (Float(cg.width), Float(cg.height))
-        return landmarker.profileCandidateBoxes(in: image, excluding: known).flatMap { box -> [ProfileMeshFrame] in
+        return landmarker.profileCandidateBoxes(
+            in: image, excluding: ProfileMeshSelector.facesToExclude(from: known)).flatMap { box -> [ProfileMeshFrame] in
             let pixelBox = [Float(box.minX) * w, Float(box.minY) * h, Float(box.maxX) * w, Float(box.maxY) * h]
             let skin = landmarker.profileSkinMask(in: image, around: box)
             return service.meshes(image: cg, boxes: [pixelBox], isSkin: skin.map { mask in { mask.contains($0, $1) } })

@@ -1,3 +1,4 @@
+import MosaicCore
 import SwiftUI
 
 @main
@@ -9,6 +10,15 @@ struct MaskMeApp: App {
     /// 写真編集の在席トークン。OS は強制終了時にこれを破棄するので、起動時に
     /// 「写真下書きが残っているのにトークンが無い＝強制終了」を判別できる。
     @SceneStorage("photoEditingActive") private var photoEditingActive = false
+
+    init() {
+        #if DEBUG
+        // 個人テスト用の Debug ビルドは、横顔の 3D 経路をホーム画面からの起動でも使う
+        // （`register` は明示的な値が無いときだけ効く。Release は既定 OFF のまま）。
+        // 3D の資材は端末の Documents/ProfileMesh に入れた分だけが使われる。
+        UserDefaults.standard.register(defaults: [ProfileMeshFeature.defaultsKey: true])
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {

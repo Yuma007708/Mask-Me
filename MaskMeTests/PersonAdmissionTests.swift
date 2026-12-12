@@ -348,6 +348,43 @@ final class PersonAdmissionTests: XCTestCase {
         XCTAssertEqual(model.detectedFaces.first { $0.id == newID }?.isSelected, true,
                        "undo で追加された顔の選択が外れている")
     }
+
+    /// 下書き復元（または「掛ける」状態での読み込み）は `load` が顔探しを走らせ、同時にドックの
+    /// `.task` が `seedFacesIfNeeded` を呼ぶ。**2 回走ると同じ顔が 2 件入り、サムネが 2 つになる**
+    /// （実機で発生）。どちらから呼んでも顔探しは 1 回だけであること。
+    func test_concurrentSeedAndLoad_doesNotDuplicateFaces() async throws {
+        guard FixtureLoader.modelPath() != nil,
+              let url = FixtureLoader.videoURL(named: "sample_face") else {
+            throw XCTSkip("fixture が無い")
+        }
+        let model = MosaicEditorModel(mode: .video, recents: RecentItemsStore())
+        model.faceMosaicOn = true   // 下書き復元と同じく、load が自分で顔探しをする条件
+        model.load(videoURL: url)
+        // ドックの `.task` と同じ呼び方（読み込みより先に走る）。
+        await model.seedFacesIfNeeded()
+        for _ in 0..<100 where model.isLoading {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try XCTSkipIf(model.detectedFaces.isEmpty, "fixture の先頭で顔が見つからない")
+        XCTAssertEqual(model.detectedFaces.count, 1, "同じ顔が重複して一覧に入った")
+    }
+
+    func test_removingOverlappingFaces_mergesSameFaceOnly() {
+        func face(_ x: Float, _ y: Float, size: Float = 0.2) -> FaceLandmarkSet {
+            FaceLandmarkSet(points: [FaceLandmark(x: x, y: y, z: 0),
+                                     FaceLandmark(x: x + size, y: y + size, z: 0)], confidence: 1)
+        }
+        // ほぼ同じ枠 = 1 件にまとめる。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.3, 0.3), face(0.31, 0.31)], existing: []).count, 1)
+        // 近くに並んだ別人（枠が少し重なる程度）はまとめない。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.30, 0.3), face(0.42, 0.3)], existing: []).count, 2)
+        // すでに一覧にある顔と同じものは足さない。
+        XCTAssertEqual(MosaicEditorModel.removingOverlappingFaces(
+            [face(0.3, 0.3)], existing: [face(0.3, 0.3)]).count, 0)
+    }
 }
 
 /// スレッドをまたいで評価回数を数える薄いカウンタ（`signatureSource` は
