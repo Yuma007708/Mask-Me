@@ -42,21 +42,12 @@ struct EditorDockView: View {
     /// 動画編集だけが使う（写真モードは既定のまま＝使わない）。
     var isClipToolActive = false
     var clipPanelItems: [TimelineToolItem] = []
-    /// 道具を選んでいるか（false = 何も選んでいない。パネルは出さずツールバーだけ）。
-    /// 「モザイク」を選んでいる間は、ツールバーが `mosaicBarItems`（‹ / 顔 / 背景 / 範囲を指定）に入れ替わる。
+    /// 道具を選んでいるか（false = ツールバーだけ）。「モザイク」中は `mosaicBarItems` に入れ替わる。
     var toolOpen = false
     var mosaicBarItems: [TimelineToolItem] = []
     var onDeselect: (() -> Void)?
-    /// 色調補正の詳細（4 スライダー）シートの提示条件。
-    ///
-    /// **この View だけが持つローカル状態。** `speedSheetClipID` のように
-    /// `VideoTimelineView` の `@State` へは上げていない — `.colorGrade` 段の中身
-    /// （プリセットのチップ列）が既にこの View に閉じているため、詳細シートも
-    /// ここへ閉じたほうが導線が 1 箇所で完結する（`TimelineEditSheetsModifier` を
-    /// 経由させると提示条件の分岐がもう 1 段増えるだけで得るものがない）。
-    /// **既知のトレードオフ**: `TimelineEditSheetsModifier.isSheetPresented` の
-    /// サムネイル抑止対象に入らない（このシートを開いている間もサムネイル生成が
-    /// 止まらない）。安全性には無関係な UI 上の細かな非効率のみ。
+    /// 色調補正の詳細（4 スライダー）シートの提示条件（この View に閉じたローカル状態。
+    /// 既知: シート表示中もサムネイル生成が止まらないが、安全性には無関係）。
     @State var showColorGradeDetail = false
 
     /// 道具の段の高さ。**階層で変えないこと。**
@@ -88,6 +79,18 @@ struct EditorDockView: View {
             } else {
                 // 降りた先（矩形・切り抜き・変形）は従来の 1 段。**全体の高さは最上段と同じ**
                 // にして、階層を出入りしてもプレビューが動かないようにする。
+                VStack(spacing: 0) {
+                    // 「範囲を指定」のガイド（矩形はプレビューのドラッグで作る）。
+                    if model.dockRoute == .rectangle {
+                        Text("プレビューをドラッグして範囲を作る")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: Self.panelHeight)
+                            .accessibilityIdentifier("editor.rectangleGuide")
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                 HStack(spacing: 6) {
                     if model.dockRoute.showsBackButton {
                         backButton
@@ -102,6 +105,7 @@ struct EditorDockView: View {
                 .padding(.horizontal, 10)
                 .frame(height: Self.height)
                 .frame(maxWidth: .infinity)
+                }
                 .frame(height: Self.panelHeight + Self.height)
             }
         }

@@ -50,7 +50,7 @@ extension VideoTimelineView {
     /// クリップ・レイヤーの操作（分割・複製・速度…）は**帯を増やさず**、「クリップ」ツールの
     /// オプションパネル（`clipPanelItems`）へ出す。
     var toolRowItems: [TimelineToolItem] {
-        [mosaicToolItem] + toolSelectorItems + commonItems + zoomItems
+        [mosaicToolItem] + toolSelectorItems + commonItems
     }
 
     /// 「モザイク」ツール（顔・背景・範囲指定の入口）。押すとツールバーが mosaicBarItems に入れ替わる。
@@ -111,7 +111,7 @@ extension VideoTimelineView {
 
     /// 5 つの道具の右に、仕切りを挟んで並べる項目（音楽・比率・素材の追加）。
     private var commonItems: [TimelineToolItem] {
-        [addAudioItem, aspectRatioItem, addMediaItem]
+        [addAudioItem, aspectRatioItem]
     }
 
     /// 選択状態で入れ替わる部分（ズームを除く）。
@@ -234,29 +234,6 @@ extension VideoTimelineView {
             guard let id = selectedClipID else { return }
             model.duplicateClip(id: id)
         }
-    }
-
-    private var addMediaItem: TimelineToolItem {
-        TimelineToolItem(title: "追加", systemImage: "photo.on.rectangle",
-                         isEnabled: !model.timeline.clips.isEmpty, role: .cut) {
-            showMediaPicker = true
-        }
-    }
-
-    /// ズーム項目。ピンチズームを入れた後もボタンは残す
-    /// （アクセシビリティと、段の再現性 = 同じ倍率へ確実に戻せること）。
-    var zoomItems: [TimelineToolItem] {
-        [
-            TimelineToolItem(title: "縮小", systemImage: "minus.magnifyingglass",
-                             isEnabled: geometry.zoomedOut() != geometry,
-                             role: .neutral, separatorBefore: true) {
-                geometry = geometry.zoomedOut()
-            },
-            TimelineToolItem(title: "拡大", systemImage: "plus.magnifyingglass",
-                             isEnabled: geometry.zoomedIn() != geometry, role: .neutral) {
-                geometry = geometry.zoomedIn()
-            }
-        ]
     }
 
     /// 分割対象のクリップ。**選択が無ければプレイヘッド直下**を対象にする。

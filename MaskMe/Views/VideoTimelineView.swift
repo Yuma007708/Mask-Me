@@ -288,6 +288,8 @@ struct VideoTimelineView: View {
         //
         // **アイコン列より後に重ねる**（線が列に隠れない）。
         .overlay(alignment: .top) { TimelinePlayheadView(stackHeight: stackHeight) }
+        .overlay(alignment: .topLeading) { zoomCornerButtons }
+        .overlay(alignment: .topTrailing) { addMediaCornerButton }
     }
 
     /// 積んだトラックの高さ。継ぎ目が無いときは継ぎ目レーンが畳まれるので
