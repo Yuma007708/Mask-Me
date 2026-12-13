@@ -590,7 +590,7 @@ public final class VideoMosaicExporter: @unchecked Sendable {
         self.letterbox = letterbox.clamped
         self.letterboxContentRect = renderLayout.contentBounds
         self.objectTracks = objectTracks
-        self.supplement = ExportSupplement(tracks: supplements, renderLayout: renderLayout)
+        self.supplement = ExportSupplement(tracks: supplements, layout: renderLayout)
         self.textItems = textItems
         self.textTotalDuration = mapping.totalDuration
         self.colorGrades = colorGrades

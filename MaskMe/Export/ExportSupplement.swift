@@ -7,16 +7,16 @@ import VideoToolbox
 struct ExportSupplement {
     /// 解析済みの覆い（素材ID引き）。
     var tracks: [UUID: SupplementTrack] = [:]
-    var renderLayout: TimelineRenderLayout = .identity
+    var layout: TimelineRenderLayout = .identity
     /// その場で探す間隔（コマ）。間は直前の結果を保つ。
     private static let interval = 4
     private var held: [CGRect] = []
     private var age = interval
 
     // 明示する。`private` の変数があると、Xcode 16.4 では自動の初期化子が外から呼べない。
-    init(tracks: [UUID: SupplementTrack] = [:], renderLayout: TimelineRenderLayout = .identity) {
+    init(tracks: [UUID: SupplementTrack] = [:], layout: TimelineRenderLayout = .identity) {
         self.tracks = tracks
-        self.renderLayout = renderLayout
+        self.layout = layout
     }
 
     /// このフレームに映る素材 1 つぶん。
@@ -42,7 +42,7 @@ struct ExportSupplement {
                 missing = true
                 continue
             }
-            let placed = renderLayout.remap(boxes.map(SupplementFaces.face), clipID: entry.clipID)
+            let placed = layout.remap(boxes.map(SupplementFaces.face), clipID: entry.clipID)
             if let overlap, let side = entry.side, let progress = entry.progress {
                 faces += overlap.visibleLandmarks(placed, progress: progress, side: side)
             } else {
