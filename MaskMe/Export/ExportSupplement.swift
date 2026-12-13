@@ -13,6 +13,12 @@ struct ExportSupplement {
     private var held: [CGRect] = []
     private var age = interval
 
+    // 明示する。`private` の変数があると、Xcode 16.4 では自動の初期化子が外から呼べない。
+    init(tracks: [UUID: SupplementTrack] = [:], renderLayout: TimelineRenderLayout = .identity) {
+        self.tracks = tracks
+        self.renderLayout = renderLayout
+    }
+
     /// このフレームに映る素材 1 つぶん。
     struct Entry {
         var clipID: UUID?
