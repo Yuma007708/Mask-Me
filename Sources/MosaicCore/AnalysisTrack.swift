@@ -15,8 +15,8 @@ public struct AnalysisFrame: Sendable {
 public struct AnalysisTrack: Sendable {
     /// これより離れたコマの結果は使わない（30fps の 1 コマ弱）。
     public static let tolerance = 0.025
-    /// 前後のコマから補ってよい間隔の上限（15fps の 1 コマぶん強）。
-    public static let maximumGap = 0.1
+    /// 前後のコマから補ってよい間隔の上限（7.5fps の 1 コマぶん強）。
+    public static let maximumGap = 0.2
     private static let exact = 0.004
 
     private var times: [Double] = []
@@ -27,6 +27,9 @@ public struct AnalysisTrack: Sendable {
     public init() {}
 
     public var count: Int { times.count }
+
+    /// 時刻順の全コマ（保存用）。
+    var entries: [(Double, AnalysisFrame)] { Array(zip(times, frames)) }
 
     public mutating func insert(_ frame: AnalysisFrame, at time: Double) {
         let index = lowerBound(time)

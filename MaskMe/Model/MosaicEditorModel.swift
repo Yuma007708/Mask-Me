@@ -445,7 +445,11 @@ public final class MosaicEditorModel: ObservableObject {
     public let mode: Mode
 
     private let renderer: MosaicRenderer?
-    private let landmarker: FaceLandmarking
+    /// 作るのに 1〜2 秒かかる（MediaPipe と Core ML の読み込み）ので、最初に使う時まで作らない。
+    /// `init` で作ると編集画面が出るまで主スレッドが塞がる。
+    private lazy var landmarker: FaceLandmarking = injectedLandmarker
+        ?? makeFaceLandmarker(forVideo: mode == .video, settings: detectionSettings)
+    private let injectedLandmarker: FaceLandmarking?
     private let recents: RecentItemsStore
 
     /// 写真のテキスト・透かしラスタライズキャッシュ（写真モード底上げ 第2/3段）。
@@ -763,7 +767,7 @@ public final class MosaicEditorModel: ObservableObject {
         self.faceMosaicOn = mode == .photo
         self.recents = recents
         self.detectionSettings = settings
-        self.landmarker = landmarker ?? makeFaceLandmarker(forVideo: mode == .video, settings: settings)
+        self.injectedLandmarker = landmarker
         // smoothing 0.35 は TrackingEvaluator のデフォルト。confidence が連続値化された
         // ことで境界フレーム（横顔・小顔）が 0.3〜0.7 の中間値で入るため、EMA を効かせて
         // TrackingBadge のちらつきを抑える。以前は 1.0（EMA無効）にして「動画で遅延が
@@ -948,10 +952,9 @@ public final class MosaicEditorModel: ObservableObject {
             await Task.yield()
             // 先頭フレームは常に要る（プレビューに何も出ないと読み込み失敗に見える）。
             _ = loadFirstFrame(from: asset)
-            // **顔探しは「掛けると決めてから」。** 動画モードの新規読み込みでは走らせない
-            // （`seedFacesIfNeeded` が顔の段に入った時点で走らせる）。
-            // 下書き復元は保存時の顔選択を結び直す必要があるので、ここで走らせる。
-            if mode == .photo || pendingTimelineRestore != nil || faceMosaicOn {
+            // **顔探しと解析は「掛けると決めてから」。** 動画は「モザイク」→「顔」に入るまで
+            // 走らせない。下書き復元で顔モザイクや顔の選択があるときは、結び直すためにここで走らせる。
+            if mode == .photo || faceMosaicOn || pendingFaceSelectionAnchors != nil {
                 await seedFacesIfNeeded()
             } else {
                 // 顔を出さないぶん、素材の絵だけは先に見せる
@@ -1086,6 +1089,8 @@ public final class MosaicEditorModel: ObservableObject {
         didSeedFaces = true
         let task = Task { await loadSeedFaces(from: asset) }
         seedFacesTask = task
+        // 解析は顔探し（夜の動画で数秒）を待たずに始める。
+        startAnalysisIfNeeded()
         await task.value
         startAnalysisIfNeeded()
     }
@@ -1162,7 +1167,13 @@ public final class MosaicEditorModel: ObservableObject {
     ///
     /// - Returns: 検出できた顔（空あり）と、それが写っていたフレーム・素材時刻。
     func scanSeedFaces(of asset: AVAsset, firstFrame frame: UIImage) async -> SeedScan {
-        let initialScanner = makeFaceLandmarker(forVideo: false, settings: detectionSettings)
+        await Self.scanSeedFaces(of: asset, firstFrame: frame, settings: detectionSettings)
+    }
+
+    /// 検出器の生成・検出・破棄をまとめて主スレッドの外で行う（合わせて 0.4〜1.4 秒かかる）。
+    nonisolated private static func scanSeedFaces(of asset: AVAsset, firstFrame frame: UIImage,
+                                                  settings: DetectionSettings) async -> SeedScan {
+        let initialScanner = makeFaceLandmarker(forVideo: false, settings: settings)
         let faces = initialScanner.allLandmarks(in: Self.downscaleForDetection(frame))
         guard faces.isEmpty else { return SeedScan(faces: faces, frame: frame, time: 0) }
         // 短尺動画（リール等）は顔が終盤にしか写らないことがある。3s 固定 probe だと
@@ -2621,7 +2632,7 @@ public final class MosaicEditorModel: ObservableObject {
 
     /// probe 用の generator（顔シード探索で**使い回す**。作り直すとコマ数ぶん
     /// デコーダの立ち上げ直しになる）。
-    static func makeFrameGenerator(for asset: AVAsset) -> AVAssetImageGenerator {
+    nonisolated static func makeFrameGenerator(for asset: AVAsset) -> AVAssetImageGenerator {
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.requestedTimeToleranceBefore = CMTime(seconds: 0.1, preferredTimescale: 600)
@@ -2629,7 +2640,7 @@ public final class MosaicEditorModel: ObservableObject {
         return gen
     }
 
-    static func frame(from gen: AVAssetImageGenerator, at time: Double) -> UIImage? {
+    nonisolated static func frame(from gen: AVAssetImageGenerator, at time: Double) -> UIImage? {
         let t = CMTime(seconds: time, preferredTimescale: 600)
         guard let cg = try? gen.copyCGImage(at: t, actualTime: nil) else { return nil }
         return UIImage(cgImage: cg)
@@ -2686,7 +2697,7 @@ public final class MosaicEditorModel: ObservableObject {
     /// 実機ライブ検出と同じ `liveDetectionTargetWidth` px 幅の縮小 CGImage を返す。
     /// `MosaicPreviewController.detectionCGImage(from:)` と同じスケール規則。
     private static let detectionCIContext = CIContext()
-    static func downscaleForDetection(_ image: UIImage) -> UIImage {
+    nonisolated static func downscaleForDetection(_ image: UIImage) -> UIImage {
         guard let cg = image.cgImage else { return image }
         let target = liveDetectionTargetWidth
         let scale = min(target / Double(cg.width), 1.0)

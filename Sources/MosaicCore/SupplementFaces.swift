@@ -94,6 +94,9 @@ public struct SupplementTrack: Sendable {
 
     public init() {}
 
+    /// 時刻順の全コマ（保存用）。
+    var entries: [(Double, [CGRect])] { Array(zip(times, frames)) }
+
     public mutating func insert(_ boxes: [CGRect], at time: Double) {
         let index = times.firstIndex { $0 >= time } ?? times.count
         if index < times.count, times[index] == time {

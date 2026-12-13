@@ -11,10 +11,18 @@ final class AnalysisTrackTests: XCTestCase {
     func test_frame_returnsNearestWithinTolerance() {
         var track = AnalysisTrack()
         track.insert(AnalysisFrame(faces: [face(x: 0.1)]), at: 1.000)
-        track.insert(AnalysisFrame(faces: [face(x: 0.5)]), at: 1.133)
-        XCTAssertEqual(track.frame(at: 1.130)?.faces, [face(x: 0.5)])
+        track.insert(AnalysisFrame(faces: [face(x: 0.5)]), at: 1.3)
+        XCTAssertEqual(track.frame(at: 1.297)?.faces, [face(x: 0.5)])
         XCTAssertEqual(track.frame(at: 1.010)?.faces, [face(x: 0.1)])
-        XCTAssertNil(track.frame(at: 1.2), "解析していない時刻は使わない")
+        XCTAssertNil(track.frame(at: 1.4), "解析していない時刻は使わない")
+    }
+
+    func test_frame_interpolatesAtAnalysisInterval() {
+        // 解析は 7.5fps（0.133 秒おき）。この間隔の中間は前後から補う。
+        var track = AnalysisTrack()
+        track.insert(AnalysisFrame(faces: [face(x: 0.1)]), at: 1.0)
+        track.insert(AnalysisFrame(faces: [face(x: 0.16)]), at: 1.0 + 1 / 7.5)
+        XCTAssertEqual(track.frame(at: 1.0 + 0.5 / 7.5)?.faces.first?.points.first?.x ?? 0, 0.13, accuracy: 0.001)
     }
 
     func test_insert_keepsOrderForOutOfOrderTimes() {

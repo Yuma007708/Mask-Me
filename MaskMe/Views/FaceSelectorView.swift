@@ -50,7 +50,9 @@ struct FaceSelectorView: View {
                     regionSeedChip(progress)
                 }
                 if showsFaces && model.detectedFaces.isEmpty && model.objectMasks.isEmpty {
-                    Text("顔を検出できませんでした")
+                    // 解析が終わるまでは「検出できず」と言い切らない。
+                    Text(model.analysisProgress == nil && !model.isScanning
+                         ? "顔を検出できませんでした" : "顔を探しています…")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.inkDim)
                         .fixedSize()

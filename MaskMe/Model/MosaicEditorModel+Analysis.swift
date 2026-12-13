@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import MosaicCore
 import UIKit
 
@@ -15,13 +16,24 @@ extension MosaicEditorModel {
               let asset = sources[clip.sourceID] else { return }
         let sourceID = clip.sourceID
         analyzedSourceIDs.insert(sourceID)
-        // 素材を区間に分けて並列に解析する。検出器は区間ごと（video モードは時刻順の 1 本の流れが前提）。
-        let scanners = (0..<Self.analysisWorkers).map { _ in
-            makeFaceLandmarker(forVideo: true, settings: detectionSettings)
-        }
+        let settings = detectionSettings
+        let url = (asset as? AVURLAsset)?.url
         analysisTask = Task { [weak self] in
-            await Self.analyze(asset, sourceID: sourceID, scanners: scanners, owner: { [weak self] in self })
-            guard !Task.isCancelled else { return }
+            let key = await AnalysisCache.key(for: url, settings: settings)
+            if let cached = await AnalysisCache.load(key) {
+                guard !Task.isCancelled else { return }
+                self?.analysisTracks[sourceID] = cached
+                self?.previewController?.invalidate()
+            } else {
+                guard !Task.isCancelled else { return }
+                self?.analysisProgress = 0
+                let scanners = await Self.makeScanners(settings)
+                await Self.analyze(asset, sourceID: sourceID, scanners: scanners.list, owner: { [weak self] in self })
+                await Self.discard(scanners)
+                guard !Task.isCancelled else { return }
+                if let track = self?.analysisTracks[sourceID] { await AnalysisCache.save(track, key: key) }
+                guard !Task.isCancelled else { return }
+            }
             self?.analysisTask = nil
             self?.analysisProgress = nil
             self?.startAnalysisIfNeeded()
@@ -58,9 +70,25 @@ extension MosaicEditorModel {
         }
     }
 
-    private static let analysisWorkers = 2
-    private static let analysisFPS = 15.0
-    private static let supplementStride = 2
+    nonisolated private static let analysisWorkers = 2
+    /// 1 秒に解析するコマ数（間は前後から補う）。15 から半分にしても覆えた割合はほぼ変わらず（63.7→62.2%）、
+    /// 解析時間がおよそ半分になる。
+    private static let analysisFPS = 7.5
+
+    /// 解析用の検出器。生成と破棄に時間がかかるので、どちらも主スレッドの外で行う。
+    private final class Scanners: @unchecked Sendable {
+        var list: [FaceLandmarking]
+        init(_ list: [FaceLandmarking]) { self.list = list }
+    }
+
+    /// 素材を区間に分けて並列に解析するので、区間ごとに 1 つ（video モードは時刻順の 1 本の流れが前提）。
+    nonisolated private static func makeScanners(_ settings: DetectionSettings) async -> Scanners {
+        Scanners((0..<analysisWorkers).map { _ in makeFaceLandmarker(forVideo: true, settings: settings) })
+    }
+
+    nonisolated private static func discard(_ scanners: Scanners) async {
+        scanners.list = []
+    }
 
     nonisolated private static func supplementBoxes(_ cg: CGImage) async -> [CGRect]? {
         VisionFaceSupplement.boxes(in: cg)
@@ -75,7 +103,6 @@ extension MosaicEditorModel {
         let step = 1.0 / min(max(Double(nominal), 1), analysisFPS)
         let times = (0..<Int((duration / step).rounded(.up))).map { Double($0) * step }
         let chunk = (times.count + scanners.count - 1) / scanners.count
-        owner()?.analysisProgress = 0
         var done = 0
         var drawnAt = Date.distantPast
         let report: @MainActor (AnalysisFrame, [CGRect]?, Double) -> Void = { result, supplements, time in
@@ -128,8 +155,7 @@ extension MosaicEditorModel {
                 let time = times[next]
                 next += 1
                 guard let image = try? decoded.image else { continue }
-                // 追加の覆いは 1 コマおき（間は `SupplementTrack` が前後から補う）。
-                async let supplements = (next - 1) % supplementStride == 0 ? supplementBoxes(image) : nil
+                async let supplements = supplementBoxes(image)
                 let result = await analyzeFrame(image, at: time, scanner: scanner)
                 let boxes = await supplements
                 guard !Task.isCancelled else { return }
@@ -149,5 +175,48 @@ extension MosaicEditorModel {
                 ? profileMeshes(scanner: scanner, image: image, faces: faces, unselected: []) : []
             return AnalysisFrame(faces: faces, meshes: meshes)
         }
+    }
+}
+
+/// 解析結果の保存先（端末の Caches）。下書きは素材を別の場所へコピーするので、場所ではなく中身で引く。
+enum AnalysisCache {
+    /// 解析の中身（間隔・検出の重ね方）を変えたら上げる。
+    private static let version = "1"
+
+    static var directory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("FaceAnalysis", isDirectory: true)
+    }
+
+    /// ファイルの大きさと先頭・末尾 1MB、検出設定から作る。読めない素材は nil（保存しない）。
+    static func key(for url: URL?, settings: DetectionSettings) async -> String? {
+        guard let url, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        // キーの並びを固定しないと、同じ設定でも呼ぶたびに別の鍵になる。
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        defer { try? handle.close() }
+        let chunk = 1 << 20
+        guard let size = try? handle.seekToEnd(), (try? handle.seek(toOffset: 0)) != nil,
+              let head = try? handle.read(upToCount: chunk),
+              (try? handle.seek(toOffset: size > UInt64(chunk) ? size - UInt64(chunk) : 0)) != nil,
+              let tail = try? handle.read(upToCount: chunk),
+              let encodedSettings = try? encoder.encode(settings) else { return nil }
+        var hash = SHA256()
+        hash.update(data: Data("\(version) \(size) \(ProfileMeshFeature.isEnabled)".utf8))
+        hash.update(data: encodedSettings)
+        hash.update(data: head)
+        hash.update(data: tail)
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func load(_ key: String?) async -> AnalysisTrack? {
+        guard let key, let data = try? Data(contentsOf: directory.appendingPathComponent(key)) else { return nil }
+        return AnalysisTrack(archive: data)
+    }
+
+    static func save(_ track: AnalysisTrack, key: String?) async {
+        guard let key, let data = track.archived() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appendingPathComponent(key), options: .atomic)
     }
 }

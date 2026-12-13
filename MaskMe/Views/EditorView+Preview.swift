@@ -73,16 +73,13 @@ extension EditorView {
                     Spacer()
                 }
 
-                // 顔の先行解析の進み具合（下端の細い線）。終わるまでは再生の追従が粗いことを知らせる。
+                // 顔の解析の進み具合。終わるまでは再生の追従が粗いことを知らせる。
                 if let progress = model.analysisProgress {
                     VStack {
                         Spacer()
-                        ProgressView(value: progress)
-                            .progressViewStyle(.linear)
-                            .tint(.white)
-                            .accessibilityLabel("顔を解析中")
-                            .accessibilityIdentifier("editor.analysisProgress")
+                        analysisBadge(progress)
                     }
+                    .padding(.bottom, 8)
                     .allowsHitTesting(false)
                 }
 
@@ -193,6 +190,28 @@ extension EditorView {
                 zoomSession.doubleTapped(anchorFromCenter: anchor, fittedSize: fittedSize,
                                          containerSize: containerSize)
             }
+    }
+
+    /// 円形の進み具合と % の表示。
+    private func analysisBadge(_ progress: Double) -> some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().stroke(.white.opacity(0.25), lineWidth: 3)
+                Circle().trim(from: 0, to: max(0.03, progress))
+                    .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 18, height: 18)
+            Text("顔を解析中 \(Int(progress * 100))%")
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.black.opacity(0.65))
+        .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("editor.analysisProgress")
     }
 
     /// 再構築中の待ち表示。**操作は塞がない**（`allowsHitTesting(false)`）。

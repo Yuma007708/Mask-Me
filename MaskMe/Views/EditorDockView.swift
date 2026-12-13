@@ -114,9 +114,9 @@ struct EditorDockView: View {
         .onAppear { syncActiveTab() }
         .onChange(of: tool) { _ in syncActiveTab() }
         .onChange(of: model.dockRoute) { _ in syncActiveTab() }
-        // 顔の一覧（サムネイル）に要る顔探し。**モザイクは掛けない**（掛けるのは
-        // サムネイルのタップか強度バーを上げたとき）。素材の読み込みが済むまで待つ。
-        .task {
+        // 顔探しと解析の開始。動画を開いただけでは走らせない。素材の読み込みが済むまで待つ。
+        .task(id: needsFaces) {
+            guard needsFaces else { return }
             for _ in 0..<40 {
                 await model.seedFacesIfNeeded()
                 if model.didSeedFaces { break }
@@ -124,6 +124,9 @@ struct EditorDockView: View {
             }
         }
     }
+
+    /// 顔探しが要るか（写真・顔モザイクが点いている・「顔」を開いている）。
+    private var needsFaces: Bool { model.mode == .photo || model.faceMosaicOn || (isMosaicLevel && tool == .face) }
 
     /// 「モザイク」の階層（顔 / 背景）にいるか。
     private var isMosaicLevel: Bool { toolOpen && (tool == .face || tool == .background) }
