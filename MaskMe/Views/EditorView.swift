@@ -200,11 +200,7 @@ struct EditorView: View {
             isPresented: $showDiscardConfirm,
             titleVisibility: .visible
         ) {
-            Button("破棄して戻る", role: .destructive) {
-                draftStore.deletePhotoDraft()
-                photoEditingActive = false
-                dismiss()
-            }
+            Button("破棄して戻る", role: .destructive) { discardPhotoAndLeave() }
             Button("編集を続ける", role: .cancel) {}
         }
         .confirmationDialog(
@@ -415,11 +411,18 @@ struct EditorView: View {
         model.cancelCropEditing()
         switch model.mode {
         case .photo:
-            showDiscardConfirm = true
+            // 何も変えていないなら確認は要らない（捨てて困るものが無い）。
+            if model.canUndo { showDiscardConfirm = true } else { discardPhotoAndLeave() }
         case .video:
             persistDraft()
             dismiss()
         }
+    }
+
+    private func discardPhotoAndLeave() {
+        draftStore.deletePhotoDraft()
+        photoEditingActive = false
+        dismiss()
     }
 }
 

@@ -70,9 +70,15 @@ extension MosaicEditorModel {
         }
     }
 
+    /// 並列数は 2 のまま（実機で 3・4 にしても速くならなかった: 40 秒の動画で 2→27.9 秒、3→26.0 秒、4→30.7 秒）。
     nonisolated private static let analysisWorkers = 2
+
     /// 1 秒に解析するコマ数（間は前後から補う）。15 から半分にしても覆えた割合はほぼ変わらず（63.7→62.2%）、
     /// 解析時間がおよそ半分になる。
+    ///
+    /// **これ以上は減らさない。** 5 にしても実機の解析は 1〜2 割しか速くならず（40 秒の動画で 27.9→24.0 秒）、
+    /// 動画の復号などコマ数に比例しない分が残る。一方、コマの間で顔を 7 割以上覆えない割合は
+    /// 2.8→6.2% に増える。低電力モードで切り替える案も同じ理由でやめた。
     private static let analysisFPS = 7.5
 
     /// 解析用の検出器。生成と破棄に時間がかかるので、どちらも主スレッドの外で行う。
@@ -209,8 +215,11 @@ enum AnalysisCache {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    /// 単体テストでは読まない（前の実行の結果が、検出の退行を隠すため）。
+    static var isEnabled = NSClassFromString("XCTestCase") == nil
+
     static func load(_ key: String?) async -> AnalysisTrack? {
-        guard let key, let data = try? Data(contentsOf: directory.appendingPathComponent(key)) else { return nil }
+        guard isEnabled, let key, let data = try? Data(contentsOf: directory.appendingPathComponent(key)) else { return nil }
         return AnalysisTrack(archive: data)
     }
 

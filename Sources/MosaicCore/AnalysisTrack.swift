@@ -28,6 +28,9 @@ public struct AnalysisTrack: Sendable {
 
     public var count: Int { times.count }
 
+    /// 最初のコマ。
+    public var first: (time: Double, frame: AnalysisFrame)? { times.first.map { ($0, frames[0]) } }
+
     /// 時刻順の全コマ（保存用）。
     var entries: [(Double, AnalysisFrame)] { Array(zip(times, frames)) }
 

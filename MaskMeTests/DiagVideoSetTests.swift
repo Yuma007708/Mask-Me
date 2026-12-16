@@ -27,6 +27,8 @@ final class DiagVideoSetTests: XCTestCase {
         let videos = try FileManager.default.contentsOfDirectory(atPath: Self.url(folder).path)
             .filter { $0.hasSuffix(".mp4") || $0.hasSuffix(".mov") }.sorted()
         // 1 回目は保存済みの解析結果を使わずに測る。
+        AnalysisCache.isEnabled = true
+        defer { AnalysisCache.isEnabled = false }
         try? FileManager.default.removeItem(at: AnalysisCache.directory)
         for file in videos {
             let video = Self.url(folder).appendingPathComponent(file)

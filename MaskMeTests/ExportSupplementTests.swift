@@ -51,6 +51,8 @@ final class AnalysisCacheTests: XCTestCase {
     }
 
     func testSaveThenLoad() async throws {
+        AnalysisCache.isEnabled = true
+        addTeardownBlock { AnalysisCache.isEnabled = false }
         var track = AnalysisTrack()
         track.insert(AnalysisFrame(faces: []), at: 0)
         let key = "test-\(UUID().uuidString)"

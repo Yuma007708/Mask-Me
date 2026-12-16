@@ -21,6 +21,15 @@ final class AnalysisTrackArchiveTests: XCTestCase {
         XCTAssertEqual(restored.supplements.boxes(at: 1.0), track.supplements.boxes(at: 1.0))
     }
 
+    func test_first_returnsEarliestFrame() {
+        var track = AnalysisTrack()
+        XCTAssertNil(track.first)
+        track.insert(AnalysisFrame(faces: []), at: 2)
+        track.insert(AnalysisFrame(faces: [FaceLandmarkSet(points: [FaceLandmark(x: 0, y: 0, z: 0)], confidence: 1)]), at: 1)
+        XCTAssertEqual(track.first?.time, 1)
+        XCTAssertEqual(track.first?.frame.faces.count, 1)
+    }
+
     func test_archive_rejectsBrokenData() {
         XCTAssertNil(AnalysisTrack(archive: Data([1, 2, 3])))
     }

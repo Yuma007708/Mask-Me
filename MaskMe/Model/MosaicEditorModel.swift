@@ -1170,9 +1170,27 @@ public final class MosaicEditorModel: ObservableObject {
         await Self.scanSeedFaces(of: asset, firstFrame: frame, settings: detectionSettings)
     }
 
-    /// 検出器の生成・検出・破棄をまとめて主スレッドの外で行う（合わせて 0.4〜1.4 秒かかる）。
+    /// 同じ素材を開き直したときは、保存した結果を使って探し直さない（夜の動画で数秒かかる）。
+    /// **探し方を変えたら `AnalysisCache` の版を上げる。** 見つからなかった結果は保存しない。
     nonisolated private static func scanSeedFaces(of asset: AVAsset, firstFrame frame: UIImage,
                                                   settings: DetectionSettings) async -> SeedScan {
+        let key = await AnalysisCache.key(for: (asset as? AVURLAsset)?.url, settings: settings).map { $0 + "-seed" }
+        if let cached = await AnalysisCache.load(key)?.first,
+           let image = cached.time == 0 ? frame : Self.frame(from: makeFrameGenerator(for: asset), at: cached.time) {
+            return SeedScan(faces: cached.frame.faces, frame: image, time: cached.time)
+        }
+        let scan = await detectSeedFaces(of: asset, firstFrame: frame, settings: settings)
+        if !scan.faces.isEmpty {
+            var track = AnalysisTrack()
+            track.insert(AnalysisFrame(faces: scan.faces), at: scan.time)
+            await AnalysisCache.save(track, key: key)
+        }
+        return scan
+    }
+
+    /// 検出器の生成・検出・破棄をまとめて主スレッドの外で行う（合わせて 0.4〜1.4 秒かかる）。
+    nonisolated private static func detectSeedFaces(of asset: AVAsset, firstFrame frame: UIImage,
+                                                    settings: DetectionSettings) async -> SeedScan {
         let initialScanner = makeFaceLandmarker(forVideo: false, settings: settings)
         let faces = initialScanner.allLandmarks(in: Self.downscaleForDetection(frame))
         guard faces.isEmpty else { return SeedScan(faces: faces, frame: frame, time: 0) }
