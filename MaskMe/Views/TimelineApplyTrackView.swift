@@ -21,28 +21,13 @@ enum TimelineMetrics {
     /// 44×44 へ拡張して補う（`TimelineLayerTrackView.edgeHandle`）。
     static let applyTrackHeight: CGFloat = 28
     static let trackSpacing: CGFloat = 4
-    /// レイヤー段 1 本の高さ。モザイク段（＝旧・適用区間トラック）と揃える
-    /// （揃えないと、同じ「上に載る段」なのに音声だけ厚い、という見え方になる）。
-    static let layerRowHeight: CGFloat = applyTrackHeight
-    /// レイヤー段の左端に置く固定アイコン列の幅。
-    static let layerRailWidth: CGFloat = 30
-    /// 3 段目を覗かせる量。
-    ///
-    /// **「下にもう段がある」ことを見せるためだけの高さ。** これが 0 だと、
-    /// 器がちょうど 2 段ぶんで切れて下端が段の切れ目と一致し、**縦に払える
-    /// ことに気づく手がかりが画面に一切無い**（左のアイコン列も 2 個で切れる）。
-    /// 実際に文字・ステッカーの段が存在するのに、無いのと同じ状態になっていた。
-    ///
-    /// 段をもう 1 本ぶん見せる（+32pt）のではなく頭だけ覗かせるのは、
-    /// 広げたぶんだけ必ずプレビューが縮むため。10pt なら段の上端の丸みと
-    /// 地の色の差が見えるので「続きがある」ことは伝わる。
-    static let layerPeekHeight: CGFloat = 10
-    /// レイヤー段が見えている高さ。**2 段ぶん＋3 段目の頭**。
-    ///
-    /// ここを段数ぶんに広げてはいけない。段は今後も増える（音声・テキスト・
-    /// キャプション…）ので、広げるとそのぶん必ずプレビューが縮む。
-    /// 見えるのは 2 段までにして、残りは縦スクロールで辿る（VLLO と同じ）。
-    static let layerViewportHeight: CGFloat = layerRowHeight * 2 + trackSpacing + layerPeekHeight
+    /// クリップ帯の下のモザイクの段。帯は細く見せ、段の高さ（当たり判定）だけ少し広く取る。
+    static let mosaicRowHeight: CGFloat = 20
+    static let mosaicBarHeight: CGFloat = 10
+    /// 下の段の総高さ。`extraRows` は中身がある音声・文字の段の数。
+    static func layerRowsHeight(extraRows: Int) -> CGFloat {
+        mosaicRowHeight + CGFloat(extraRows) * (applyTrackHeight + trackSpacing)
+    }
     /// トリムハンドルの**見た目の幅**。適用区間の端ハンドルとも共通（操作感を揃えるため）。
     ///
     /// **当たり判定はこの幅ではなく `minimumTapTarget`（44pt）**。見た目を 44 まで太らせると
@@ -58,7 +43,7 @@ enum TimelineMetrics {
     /// モザイク区間の本体ドラッグで「横（移動）」と「縦（段の送り）」を排他的に確定する
     /// しきい値（px、累積 translation）。
     ///
-    /// 段の高さ（`layerRowHeight` = 28pt）しかない領域で指は純粋な水平移動を作れないため、
+    /// 段の高さしかない領域で指は純粋な水平移動を作れないため、
     /// 最初の動きだけで方向を 1 回に決め、以後は変えない。値は
     /// **祖先の段送りジェスチャ（`layerScrollGesture`, `minimumDistance: 4`）より大きく**、
     /// **この移動ジェスチャ自身の `DragGesture(minimumDistance: 1)`（祖先より先に認識を
@@ -97,14 +82,13 @@ enum TimelineMetrics {
     /// （継ぎ目ボタンは帯の継ぎ目に付くので離さない）。したがって段間の余白は
     /// 目盛り／[継ぎ目+帯]／レイヤー段の 2 箇所ぶんのままになる。
     ///
-    /// **レイヤー段は段数によらず `layerViewportHeight` で固定**（はみ出しは縦スクロール）。
-    /// 段が増えるたびにここが伸びると、そのぶんプレビューが縮んでいく。
+    /// 下の段の高さ（`layerRowsHeight`）は、音声・文字の中身があるときだけ増える。
     ///
     /// 継ぎ目レーンが可変（`jointLaneHeight(hasJoints:)`）なので、**プレイヘッドの縦線と
     /// スクロール容器へ渡す高さは必ずこの関数から採る**（別々に計算すると線が
     /// トラックからはみ出す／足りなくなる）。
-    static func stackHeight(hasJoints: Bool) -> CGFloat {
-        rulerHeight + jointLaneHeight(hasJoints: hasJoints) + clipHeight + layerViewportHeight
+    static func stackHeight(hasJoints: Bool, layerHeight: CGFloat) -> CGFloat {
+        rulerHeight + jointLaneHeight(hasJoints: hasJoints) + clipHeight + layerHeight
             + trackSpacing * 2
     }
 }

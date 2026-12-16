@@ -114,6 +114,12 @@ extension MosaicEditorModel {
     /// 素材位置が 2 つあるため（`TimelineMapping.sourceLocations(at:)`）、
     /// `displayFaces(at:)` が片側ずつこちらを呼ぶ。
     func lookupFaces(sourceID: UUID, sourceTime: Double) -> [FaceLandmarkSet] {
+        let cached = lookupCachedFaces(sourceID: sourceID, sourceTime: sourceTime)
+        guard let analyzed = analysisTracks[sourceID]?.frame(at: sourceTime) else { return cached }
+        return AnalysisTrack.faces(analyzed: analyzed.faces, cached: cached)
+    }
+
+    private func lookupCachedFaces(sourceID: UUID, sourceTime: Double) -> [FaceLandmarkSet] {
         let bridged = DetectionBridge(interpolates: true)
             .faces(in: sourceScopedCache(for: sourceID), at: sourceTime)
         if !bridged.isEmpty { return bridged }

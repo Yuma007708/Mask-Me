@@ -70,7 +70,10 @@ final class FaceMeshMosaicRenderer {
         }
         self.pixelatePipeline = try device.makeComputePipelineState(function: pixfn)
 
-        let tris = FaceMeshTopology.triangles
+        // 輪郭の外へ広げた縁（`FaceMeshRim`）+ 478 点の三角形。縁を先に描き、重なった所は顔の面を上にする。
+        let tris = FaceMeshRim.triangles(
+            oval: FaceRegion.faceOval.indices, firstRimVertex: FaceMeshTopology.vertexCount)
+            + FaceMeshTopology.triangles
         self.indexCount = tris.count
         guard let ibuf = device.makeBuffer(
             bytes: tris,
@@ -98,8 +101,11 @@ final class FaceMeshMosaicRenderer {
         return renderMesh(
             input: input, output: output,
             mesh: MeshBuffers(vertices: vertexBuffer, indices: indexBuffer, indexCount: indexCount),
-            block: block, waitForCompletion: waitForCompletion)
+            block: block * Self.canvasScale, waitForCompletion: waitForCompletion)
     }
+
+    /// 正面キャンバス上で顔を縮めて置く倍率。縁がキャンバスからはみ出さないようにする。
+    private static let canvasScale: Float = 0.8
 
     /// 少数頂点の顔メッシュ（横顔用の 3DDFA 由来 78 点など）で同じ手順を描く。
     /// `frontalUV` / `posedUV` は 0…1 の正規化座標（頂点ごとに 1 対 1）。
@@ -156,16 +162,24 @@ final class FaceMeshMosaicRenderer {
     // MARK: - Steps
 
     private func makeVertexBuffer(landmarks: FaceLandmarkSet, vertexCount: Int) -> MTLBuffer? {
-        let frontal = FaceMeshTopology.frontalUV
-        var verts = [SIMD4<Float>](repeating: .zero, count: vertexCount)
-        for index in 0..<vertexCount {
-            let point = landmarks.points[index]
+        let frontalUV = FaceMeshTopology.frontalUV
+        var posed = (0..<vertexCount).map { SIMD2<Float>(landmarks.points[$0].x, landmarks.points[$0].y) }
+        var frontal = (0..<vertexCount).map { SIMD2<Float>(frontalUV[$0 * 2], frontalUV[$0 * 2 + 1]) }
+        // 輪郭の外に縁を足す（額の生え際と耳の付け根まで覆う）。
+        let oval = FaceRegion.faceOval.indices
+        // 10=額の上、152=あご、234/454=左右の端。
+        posed += FaceMeshRim.expanded(oval.map { posed[$0] }, up: posed[10] - posed[152],
+                                      right: posed[454] - posed[234])
+        frontal += FaceMeshRim.expanded(oval.map { frontal[$0] }, up: frontal[10] - frontal[152],
+                                        right: frontal[454] - frontal[234])
+        let verts = zip(frontal, posed).map { flat, point -> SIMD4<Float> in
+            let canvas = SIMD2<Float>(repeating: 0.5) + (flat - SIMD2<Float>(repeating: 0.5)) * Self.canvasScale
             // xy = frontal UV, zw = posed UV (landmarks are already normalized).
-            verts[index] = SIMD4<Float>(frontal[index * 2], frontal[index * 2 + 1], point.x, point.y)
+            return SIMD4<Float>(canvas.x, canvas.y, point.x, point.y)
         }
         return device.makeBuffer(
             bytes: verts,
-            length: vertexCount * MemoryLayout<SIMD4<Float>>.stride,
+            length: verts.count * MemoryLayout<SIMD4<Float>>.stride,
             options: []
         )
     }

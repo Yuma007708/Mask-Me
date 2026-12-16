@@ -151,7 +151,7 @@ struct TimelineClipBandView: View {
         // 取り残され、2 本目以降が「見えているのに触れない」（`TimelineClipSelectionUITests`）。
         .contentShape(Rectangle())
         .onTapGesture {
-            selectedClipID = layout.clipID
+            selectedClipID = selectedClipID == layout.clipID ? nil : layout.clipID  // 再タップで解除
         }
         .overlay {
             Color.clear

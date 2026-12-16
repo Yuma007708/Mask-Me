@@ -200,11 +200,7 @@ struct EditorView: View {
             isPresented: $showDiscardConfirm,
             titleVisibility: .visible
         ) {
-            Button("破棄して戻る", role: .destructive) {
-                draftStore.deletePhotoDraft()
-                photoEditingActive = false
-                dismiss()
-            }
+            Button("破棄して戻る", role: .destructive) { discardPhotoAndLeave() }
             Button("編集を続ける", role: .cancel) {}
         }
         .confirmationDialog(
@@ -220,7 +216,7 @@ struct EditorView: View {
             }
             Button("キャンセル", role: .cancel) {}
         } message: {
-            Text("速いほど処理時間が短くなります。速い動きが多い動画は「高品質」推奨。")
+            Text(outputSizeNote + "速いほど処理時間が短くなります。速い動きが多い動画は「高品質」推奨。")
         }
         .alert("保存しました", isPresented: $model.didSave) {
             Button("OK", role: .cancel) {}
@@ -303,6 +299,13 @@ struct EditorView: View {
             .disabled(model.previewImage == nil || model.exportProgress != nil)
             .accessibilityIdentifier("editor.export")
         }
+    }
+
+    /// 書き出しシートに出す出力解像度（再生バーからはここへ移した）。
+    private var outputSizeNote: String {
+        guard let size = model.outputRenderSize else { return "" }
+        let base = "出力解像度 \(Int(size.width))×\(Int(size.height))"
+        return base + (model.hasDownscaledClips ? "（縮小されるクリップがあります）\n" : "\n")
     }
 
     /// 書き出し中のオーバーレイ。
@@ -408,11 +411,18 @@ struct EditorView: View {
         model.cancelCropEditing()
         switch model.mode {
         case .photo:
-            showDiscardConfirm = true
+            // 何も変えていないなら確認は要らない（捨てて困るものが無い）。
+            if model.canUndo { showDiscardConfirm = true } else { discardPhotoAndLeave() }
         case .video:
             persistDraft()
             dismiss()
         }
+    }
+
+    private func discardPhotoAndLeave() {
+        draftStore.deletePhotoDraft()
+        photoEditingActive = false
+        dismiss()
     }
 }
 

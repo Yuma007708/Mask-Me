@@ -35,3 +35,6 @@ MaskMeTests/Fixtures/**
 # 3D版の原本・モデル・係数（ライセンス確認前のため公開しない）
 yumafit_3ddfa/
 tools-3d/
+
+# 検証用のフリー素材動画（公開リポジトリに入れない）
+validation-videos/

@@ -49,6 +49,15 @@ final class PhotoModeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["editor.strengthPercent"].exists, "%表示が無い")
     }
 
+    /// 何も変えずに戻るときは、破棄の確認を出さずにそのまま戻ること。
+    func test_変更なしで戻ると確認を出さずに戻る() {
+        app.buttons["戻る"].tap()
+        XCTAssertFalse(app.staticTexts["編集を破棄して戻りますか？"].waitForExistence(timeout: 2),
+                       "何も変えていないのに破棄の確認が出た")
+        XCTAssertTrue(app.buttons["editor.photoTool.crop"].waitForNonExistence(timeout: 10),
+                      "編集画面から戻れていない")
+    }
+
     /// 右上は「書き出す」1 つだけ（保存／共有は押した後に選ぶ）。
     func test_右上は書き出すだけで押すと保存と共有を選べる() {
         let export = app.buttons["editor.export"]

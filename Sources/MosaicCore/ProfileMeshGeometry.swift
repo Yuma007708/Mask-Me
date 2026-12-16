@@ -107,4 +107,23 @@ public enum ProfileMeshGeometry {
         let c = points[0..<n].reduce(SIMD2<Float>.zero, +) / Float(n)
         return points.map { c + ($0 - c) * factor }
     }
+
+    /// 眉の上に残す額の高さ（眉〜あごの長さに対する比）。額の補助点は 0.3 の高さにある。
+    /// 眉が隠れれば足り、478 点が取れる顔の額は 478 点側が覆う。
+    static let foreheadRatio: Float = 0.1
+
+    /// 眉から上へ `foreheadRatio` × 眉〜あご を超える頂点を、その高さまで下ろす。
+    /// 三角形を捨てる方式は、額の大きな三角形が残るので効かない。
+    /// 上の向きはあご→眉で決めるので、顔が傾いていても効く。向きが取れないときは何もしない。
+    static func clampedBelowForehead(
+        _ points: [SIMD2<Float>], brow: SIMD2<Float>, chin: SIMD2<Float>
+    ) -> [SIMD2<Float>] {
+        let axis = brow - chin
+        let lengthSquared = simd_length_squared(axis)
+        guard lengthSquared > 1 else { return points }
+        return points.map { point in
+            let above = simd_dot(point - brow, axis) / lengthSquared
+            return above > foreheadRatio ? point - axis * (above - foreheadRatio) : point
+        }
+    }
 }

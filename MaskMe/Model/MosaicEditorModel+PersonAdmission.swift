@@ -47,6 +47,50 @@ extension MosaicEditorModel {
         }
     }
 
+    /// 同じ人とみなして人物IDを付け足してよい、署名なしの既存ターゲットの添字。
+    ///
+    /// **別人を巻き込まないための条件をすべて満たすときだけ**返す:
+    /// 署名なし（`personID == nil`）・選択済み（未選択の顔を選択済みの人へ混ぜない）・同じ素材・
+    /// 顔の重心が近い（`adoptionDistance`）、そして該当が**ちょうど 1 件**（近くに 2 人以上居て
+    /// 曖昧なら、別のサムネイルとして足す）。`landmarks` は位置追跡のたびに更新されるので、
+    /// 「近い」は直近の位置での近さを意味する。
+    private func unsignedTargetToAdopt(near landmarks: FaceLandmarkSet, sourceID: UUID) -> Int? {
+        let here = normalizedCentroid(of: landmarks)
+        let nearby = detectedFaces.indices.filter { index in
+            let target = detectedFaces[index]
+            guard target.personID == nil, target.isSelected, target.sourceID == sourceID else { return false }
+            let there = normalizedCentroid(of: target.landmarks)
+            return hypot(there.x - here.x, there.y - here.y) <= Self.adoptionDistance
+        }
+        return nearby.count == 1 ? nearby[0] : nil
+    }
+
+    /// 同じ時刻の検出で**枠が大きく重なる**顔（IoU が 0.5 超）は、署名に関わらず同じ 1 人として
+    /// 1 件にする。2 人の顔の枠がそこまで重なることはなく、同じ顔の二重検出・二重追加を取り除く。
+    /// 先に入っている顔（`existing`）と重なるもの、列の中で先のものと重なるものを落とす。
+    static func removingOverlappingFaces(_ faces: [FaceLandmarkSet],
+                                         existing: [FaceLandmarkSet]) -> [FaceLandmarkSet] {
+        var taken = existing.map(\.boundingBox)
+        return faces.filter { face in
+            let box = face.boundingBox
+            guard !taken.contains(where: { intersectionOverUnion($0, box) > 0.5 }) else { return false }
+            taken.append(box)
+            return true
+        }
+    }
+
+    private static func intersectionOverUnion(_ first: CGRect, _ second: CGRect) -> CGFloat {
+        let overlap = first.intersection(second)
+        guard !overlap.isNull else { return 0 }
+        let shared = overlap.width * overlap.height
+        let union = first.width * first.height + second.width * second.height - shared
+        return union > 0 ? shared / union : 0
+    }
+
+    /// 署名なしの顔へ寄せてよい重心距離（素材座標の 0..1）。顔 1 つ分の幅より小さく、
+    /// すれ違う別人（普通は顔 1 つ分以上離れる）を取り込まない値にしてある。
+    private static var adoptionDistance: CGFloat { 0.08 }
+
     /// 1 人ぶんの確定を `detectedFaces` へ反映する。
     ///
     /// - Parameter landmarks: **素材フレーム基準**（`detectedFaces` へ載せる値）。
@@ -61,6 +105,16 @@ extension MosaicEditorModel {
         guard let personID = personRegistry.register(signature),
               !detectedFaces.contains(where: { $0.personID == personID })
         else { return }
+
+        // 署名が取れなかった顔（横向きの瞬間など）が先に一覧へ入っていて、同じ場所に居るなら、
+        // **その顔へ人物IDを付けて 1 つにまとめる**（新しいサムネイルは足さない）。足すと、
+        // 振り向いただけの同じ人が 2 つのサムネイルになる。被覆は変わらない（そのターゲットは
+        // 選択済みで残り、位置追跡も従来どおり）。
+        if let adoptIndex = unsignedTargetToAdopt(near: landmarks, sourceID: sourceID) {
+            detectedFaces[adoptIndex].personID = personID
+            previewController?.invalidate()
+            return
+        }
 
         // 新入りの初期検出率は「登場直後から満点」に見せる（0%だと「追えていない」
         // という誤ったサインになる）。`liveMatchCounts` 側の初期値と揃える。

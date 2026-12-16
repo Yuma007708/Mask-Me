@@ -362,6 +362,7 @@ extension MosaicEditorModel {
         audioMix = built.audioMix
         hasBackgroundAudio = built.hasBackgroundAudio
         builtLayout = built.layout
+        startAnalysisIfNeeded()
         // クリップが 1 本も無い build では `.zero` が来る（表示するサイズが無い ＝ nil）。
         let size = built.outputSize
         outputRenderSize = size.width > 0 && size.height > 0 ? size : nil

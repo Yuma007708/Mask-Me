@@ -175,20 +175,8 @@ struct TimelineToolbarView: View {
             .frame(height: TimelineMetrics.toolbarHeight)
         }
         .frame(height: TimelineMetrics.toolbarHeight)
-        // 端のフェードは**当たり判定を持たせない**（`allowsHitTesting(false)`）。
-        // 重ねたグラデーションがボタンのタップを食うと、右端の項目が押せなくなる。
-        .overlay(alignment: .trailing) { edgeFade(.trailing) }
-        .overlay(alignment: .leading) { edgeFade(.leading) }
-    }
-
-    /// スクロールの端に掛けるフェード。
-    private func edgeFade(_ edge: HorizontalAlignment) -> some View {
-        LinearGradient(
-            colors: [.black.opacity(0), .black.opacity(0.55)],
-            startPoint: edge == .trailing ? .leading : .trailing,
-            endPoint: edge == .trailing ? .trailing : .leading)
-        .frame(width: 18)
-        .allowsHitTesting(false)
+        // 端の黒いフェードは外した（ツールバーの両端に黒い帯が出て不評だった）。続きがあることは、
+        // 端で項目が途中で切れて見えることで伝える。
     }
 
     /// **色は絵だけに載せ、文字は白のまま。** 両方を色にすると、無効時の

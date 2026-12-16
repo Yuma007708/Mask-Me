@@ -36,6 +36,10 @@ final class MosaicPreviewController {
     /// 直前に描画したフレームが属するクリップ。境界跨ぎの時系列リセット判定に使う
     /// （`resetTimeSeriesStateIfClipChanged` 参照）。シーク・item 差し替えで nil に戻す。
     var lastRenderedClipID: UUID?
+    #if DEBUG
+    /// 診断用: 描くたびに（合成時刻, 顔メッシュ, 横顔 3D）を渡す（`DiagJitterTests`）。
+    var geometryProbe: ((Double, [FaceLandmarkSet], [ProfileMeshFrame]) -> Void)?
+    #endif
     /// 直前のフレームがトランジションの重なり区間だったか（S8）。
     /// 重なり中は EMA を素通しにし、抜けた最初のフレームで状態を捨てる。
     var wasInTransition = false
@@ -178,6 +182,15 @@ final class MosaicPreviewController {
         stopDisplayLink()
     }
 
+    /// 止まった直後に、そのコマを停止中の条件で描き直す。
+    ///
+    /// 描き直さないと、再生中の描画（ライブ検出の遅れ・横顔 3D なし）が画面に残り、
+    /// 停止して見たコマだけモザイクが顔からずれる。
+    func redrawStoppedFrame() {
+        landmarkSmoother.reset()
+        renderCurrentFrame()
+    }
+
     func seek(to position: Double) async {
         // zero-tolerance seek は直近キーフレームからのデコードを強制する。
         // サムネイル生成と重ねないよう占有を宣言する（早期 return でも defer で下がる）。
@@ -268,6 +281,7 @@ final class MosaicPreviewController {
         model?.isPlaying = false
         hasReachedEnd = true
         stopDisplayLink()
+        redrawStoppedFrame()
     }
 
     /// 再生位置が不連続に変わるとき（シーク・composition 差し替え・末尾からの再生し直し）に捨てる
